@@ -1,3 +1,7 @@
+# NEST — v1.0 audit work in progress
+
+Branch release/v1.0; base 88cb034baa9fa58fdeb5afa922c4f9292379557d; main remains v0.9. No deployment yet. Added best-effort stale-tab detection before local persistence and cloud sync; corrupt storage is not overwritten, raw export available; invalid cloud rows rejected; conflict display refreshed on local edits. This is not an atomic multi-tab lock and not complete protection against simultaneous writes. 54 app and 20 recovery checks passed in JS-isolate with mocked DOM/storage/RPC. Real browser, iPhone, Supabase checks and final version/cache bump pending. Native widgets and watchOS are planned separately in APPLE_INTEGRATION.md.
+
 # NEST — состояние проекта
 
 ## v0.9.0 — кандидат: интерфейс и надёжность
