@@ -90,7 +90,7 @@ language sql security definer set search_path='' as $$
   where coalesce(i.data->>'owner','u') in (d.person,'g','u','k1','k2')
   and not exists(select 1 from public.nest_reminder_log l
     where l.device_id=d.id and l.item_id=i.id and l.occurrence=r.occurrence and l.slot=r.slot and l.due_at=r.due_at)
-  order by r.due_at,d.id,i.id limit 50
+  order by r.due_at,d.id,i.id limit 20
  ), claimed as (
   insert into public.nest_reminder_log(device_id,item_id,occurrence,slot,due_at)
   select c.device_id,c.item_id,c.occurrence,c.slot,c.due_at from candidates c
@@ -186,7 +186,10 @@ begin
   end if;
  end if;
  return new;
-end; $$;
+exception when others then
+ raise warning 'NEST task alert enqueue failed (SQLSTATE %)', SQLSTATE;
+ return new;
+end; $;
 drop trigger if exists nest_task_alert_trigger on public.nest_items;
 create trigger nest_task_alert_trigger after insert or update of data on public.nest_items
 for each row execute function public.nest_emit_task_alert();
@@ -207,7 +210,7 @@ language sql security definer set search_path='' as $$
      (a.completion_day is not null and coalesce(i.data->'completedDates','[]'::jsonb) ? a.completion_day))) )
    and not exists(select 1 from public.nest_reminder_log l where l.device_id=d.id and l.item_id=i.id
       and l.occurrence=(a.created_at at time zone 'UTC')::date and l.slot='alert:'||a.id::text and l.due_at=a.created_at)
-  order by a.created_at,d.id limit 50
+  order by a.created_at,d.id limit 20
  ), claimed as (
   insert into public.nest_reminder_log(device_id,item_id,occurrence,slot,due_at)
   select c.device_id,c.item_id,c.occurrence,c.slot,c.due_at from candidates c
