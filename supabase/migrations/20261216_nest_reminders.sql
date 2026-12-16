@@ -121,11 +121,7 @@ begin
  if (select count(*) from public.nest_due_reminders('{"type":"event","date":"2026-12-17","time":"09:00","reminderTz":"Europe/Minsk","reminderOffsets":[1440,15]}','2026-12-16 06:01:00+00'))<>1 then raise exception 'Day before test failed'; end if;
  if (select count(*) from public.nest_due_reminders('{"type":"task","date":"2026-12-16","repeat":"daily","reminderTime":"09:00","reminderTz":"Europe/Minsk","completedDates":["2026-12-16"]}','2026-12-16 06:01:00+00'))<>0 then raise exception 'Completed task test failed'; end if;
 end $$;
-commit;
-select 'NEST reminder migration OK' as result;
-
 -- NEST v0.5: optional family task notifications (separate from reminders).
-begin;
 alter table public.nest_push_devices add column if not exists task_alerts boolean not null default false;
 create table if not exists public.nest_task_alerts (
  id uuid primary key default gen_random_uuid(),
@@ -189,7 +185,7 @@ begin
 exception when others then
  raise warning 'NEST task alert enqueue failed (SQLSTATE %)', SQLSTATE;
  return new;
-end; $;
+end; $$;
 drop trigger if exists nest_task_alert_trigger on public.nest_items;
 create trigger nest_task_alert_trigger after insert or update of data on public.nest_items
 for each row execute function public.nest_emit_task_alert();
