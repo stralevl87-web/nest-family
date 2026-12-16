@@ -1,0 +1,143 @@
+#if DEBUG
+import SwiftUI
+import NestCore
+
+@MainActor
+struct FixtureListsView: View {
+    let rows: [NestVisibleRecord]
+    let busy: Bool
+    let create: (String, String?) async throws -> Void
+    let update: (NestVisibleRecord, String?, Bool?) async throws -> Void
+    @State private var parent: String?
+    @State private var title = ""
+    @State private var editing: NestVisibleRecord?
+    @State private var message: String?
+    @State private var working = false
+
+    private var lists: [NestVisibleRecord] {
+        rows.filter { $0.record.row.data.type == "list" && $0.record.row.data.deleted != true }
+            .sorted { $0.record.row.data.title < $1.record.row.data.title }
+    }
+    private var selected: NestVisibleRecord? { lists.first { $0.id == parent } }
+    private var entries: [NestVisibleRecord] {
+        guard let parent, selected != nil else { return [] }
+        return rows.filter { $0.record.row.data.type == "entry" && $0.record.row.data.parent == parent && $0.record.row.data.deleted != true }
+            .sorted { (($0.record.row.data.done == true ? 1 : 0), $0.record.row.data.title) < (($1.record.row.data.done == true ? 1 : 0), $1.record.row.data.title) }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                Label("Демо · локальные данные", systemImage: "internaldrive").font(.caption).foregroundStyle(.secondary)
+                if let message { Text(message).foregroundStyle(.red) }
+            }
+            if let selected {
+                Section {
+                    Button { parent = nil; title = "" } label: { Label("Все списки", systemImage: "chevron.left") }
+                    Text(selected.record.row.data.title).font(.title2.bold())
+                    Text("\(entries.filter { $0.record.row.data.done == true }.count) из \(entries.count) выполнено").font(.caption)
+                    Button("Переименовать") { editing = selected }.disabled(blocked(selected))
+                }
+                Section("Пункты") {
+                    ForEach(entries) { entry in
+                        HStack {
+                            Button {
+                                let done = entry.record.row.data.done != true
+                                Task { await run { try await update(entry, nil, done) } }
+                            } label: {
+                                Image(systemName: entry.record.row.data.done == true ? "checkmark.circle.fill" : "circle").font(.title2).frame(minWidth: 44, minHeight: 44)
+                            }.buttonStyle(.borderless).disabled(blocked(entry))
+                                .accessibilityLabel("Изменить выполнение: " + entry.record.row.data.title)
+                            Button { editing = entry } label: {
+                                Text(entry.record.row.data.title).strikethrough(entry.record.row.data.done == true)
+                            }.buttonStyle(.borderless).disabled(blocked(entry))
+                            Spacer()
+                            if entry.status != .cloudCopy { Image(systemName: "internaldrive").foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+            } else {
+                Section("Семейные списки") {
+                    ForEach(lists) { list in
+                        Button { parent = list.id; title = "" } label: {
+                            HStack {
+                                Label(list.record.row.data.title, systemImage: "list.bullet.rectangle")
+                                Spacer()
+                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            Section(selected == nil ? "Новый список" : "Новый пункт") {
+                TextField("Название", text: $title).disabled(working || busy)
+                Button("Добавить") {
+                    let value = title
+                    let target = selected?.id
+                    Task {
+                        await run { try await create(value, target); title = "" }
+                    }
+                }.disabled(working || busy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selected?.status == .reviewNeeded)
+            }
+        }
+        .navigationTitle("Списки")
+        .sheet(item: $editing) { item in
+            FixtureRenameView(initial: item.record.row.data.title) { value in
+                try await update(item, value, nil)
+            }
+        }
+    }
+    private func blocked(_ record: NestVisibleRecord) -> Bool {
+        busy || working || record.status == .reviewNeeded || record.status == .awaitingCloudRead
+    }
+    private func run(_ action: () async throws -> Void) async {
+        guard !working else { return }
+        working = true
+        defer { working = false }
+        do { try await action(); message = nil }
+        catch { message = error.localizedDescription }
+    }
+}
+
+@MainActor
+private struct FixtureRenameView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var title: String
+    @State private var saving = false
+    @State private var message: String?
+    @State private var discard = false
+    let initial: String
+    let save: (String) async throws -> Void
+    init(initial: String, save: @escaping (String) async throws -> Void) {
+        self.initial = initial; self.save = save
+        _title = State(initialValue: initial)
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Название", text: $title).disabled(saving)
+                if let message { Text(message).foregroundStyle(.red) }
+            }.navigationTitle("Переименовать")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Закрыть") { if title != initial { discard = true } else { dismiss() } }.disabled(saving)
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Сохранить") {
+                            Task {
+                                saving = true
+                                defer { saving = false }
+                                do { try await save(title); dismiss() }
+                                catch { message = error.localizedDescription }
+                            }
+                        }.disabled(saving || title == initial || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+                .confirmationDialog("Закрыть без сохранения?", isPresented: $discard) {
+                    Button("Не сохранять", role: .destructive) { dismiss() }
+                    Button("Продолжить", role: .cancel) {}
+                }
+        }.interactiveDismissDisabled(saving || title != initial)
+    }
+}
+#endif
