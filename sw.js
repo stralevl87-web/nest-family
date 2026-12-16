@@ -1,5 +1,5 @@
-const CACHE='nest-shell-v02-2';
-const SHELL=['./','./index.html','./style.css','./app.js','./app.js?v=0.2.1','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='nest-shell-v03-1';
+const SHELL=['./','./index.html','./style.css','./app.js','./app.js?v=0.3','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const c=await caches.open(CACHE);
  await c.addAll(SHELL.map(url=>new Request(new URL(url,self.location.href),{cache:'reload'})));
@@ -19,4 +19,22 @@ self.addEventListener('fetch',e=>{
  if(SHELL.some(x=>new URL(x,self.location.href).href===u.href)){
   e.respondWith(caches.open(CACHE).then(c=>c.match(e.request)).then(r=>r||fetch(e.request)));
  }
+});
+
+self.addEventListener('push',e=>{
+ let payload={};
+ try{payload=e.data?e.data.json():{}}catch{}
+ e.waitUntil(self.registration.showNotification('NEST',{
+  body:typeof payload.body==='string'?payload.body.slice(0,200):'Новое уведомление',
+  icon:'./icon-192.png',tag:'nest-test',data:{url:self.registration.scope}
+ }));
+});
+self.addEventListener('notificationclick',e=>{
+ e.notification.close();
+ e.waitUntil((async()=>{
+  const target=self.registration.scope;
+  const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+  for(const client of windows){if(client.url.startsWith(target)&&'focus'in client)return client.focus()}
+  return self.clients.openWindow(target);
+ })());
 });
