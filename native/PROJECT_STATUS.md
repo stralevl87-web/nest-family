@@ -1,0 +1,29 @@
+# NEST — native project status
+Updated: 2026-12-16
+
+## Stable web client
+- main: PWA v1.0 RC3 (settings close and update controls).
+- Native development stays in native/v1.1-foundation; no web code, deployment or Supabase schema changes in this phase.
+
+## Native v1.1 alpha
+- SwiftUI read-only dashboard and in-memory password-authenticated session, existing nest_read RPC.
+- iOS 17+ targets, XcodeGen specification and WidgetKit extension.
+- Small/medium home screen and circular/rectangular lock screen widgets; medium adds remaining counts for Alexey, Diana and shared tasks.
+- Widget snapshot contains counts, day and timestamp only. Validates counts and expires at 30 minutes or midnight, whichever comes first. WidgetKit scheduling can delay rendering.
+- GitHub Actions configuration: Swift tests on Linux/macOS, unsigned iOS simulator compilation and embedded widget verification.
+
+## Verification
+- 2026-12-16: Swift 6.2.1 Linux, 10 XCTest methods passed, zero failures. Exact Git blob hashes verified against branch: Package.swift cc5a246496b00139f88d42a66eeea6489b693efe; Cloud.swift 59fa440ff53ce31735d887e59c072ae040903fee; Models.swift 98238721bdbfdb8e85a7ad72bd26098db0014401; NestCoreTests.swift a25c63183c7c12b5003a3f8e7b126decc06f1652.
+- GitHub Actions run and Apple SDK build not yet confirmed. No simulator or device test, signing, live cloud authentication or native writes attempted.
+- Do not publish or merge as a finished iOS release.
+
+## Next acceptance gates
+1. Confirm GitHub Actions runs, fix compilation errors, verify widget embedding.
+2. Simulator fixture UI and real-device signing with a test account; check App Group behavior.
+3. Harden auth with Keychain and safe refresh, test offline read cache and account isolation.
+4. Implement non-destructive native writes only after contract tests for revisions, nonces, conflicts and preservation of unknown JSON fields.
+5. Improve navigation and configurable widgets; add interactive actions after writes are safe.
+6. watchOS companion and complications; test paired-device synchronization and privacy.
+7. Keep PWA operational throughout. No production data migrations without a separate reviewed plan.
+
+Resume from this file if a development chat is interrupted.
