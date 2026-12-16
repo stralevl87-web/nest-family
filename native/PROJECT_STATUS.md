@@ -66,3 +66,11 @@ Resume from this file if a development chat is interrupted.
 - Use remote archives the local payload and raw remote reply; submit reviewed full JSON archives both and creates a new nonce at the reviewed remote revision. Missing remote cannot be implicitly recreated. Both choices retain originals; no automatic merge or overwrite. Legacy queues remain readable.
 - Archive capped at 20 conflicts, fails closed rather than deleting older history; archive export/cleanup UI and account recovery required before production use. Actual server contract search returned no matches; nonce semantics remain unverified.
 - Four new synthetic tests added (beebd7f); new CI unconfirmed. Next: verify tests, add lossless read/write projection and fixture-based edit flow, archive handling and verified mock HTTP contract. No live write, PWA/Supabase change or Diana test.
+
+## Lossless offline editing checkpoint
+- Conflict checkpoint 0483568: Core successful (run 49869863106), iOS queued at observation.
+- Added NestEditableRecord (53c4af6), raw read projection that preserves unknown JSON value bytes and rejects duplicate top-level keys, title/notes edits for tasks/events, occurrence-specific completion for recurring tasks. Existing production read cache remains read-only.
+- Four synthetic tests (3b9f309) cover opaque fields, recurring dates, invalid source and durable offline edit.
+- Added isolated SwiftUI debug fixture (0e492b2, 7b1f480), launched only via --offline-edit-fixture in DEBUG. Synthetic record and separate application-support directory; no cloud calls or family data. Save then restart/reload restores pending title/notes. Apple SDK compilation and simulator test not yet confirmed. One pending write per record: repeated offline editing requires additional staged-draft design.
+- Inspected existing app.js lines 420–421: PWA calls nest_write with p_id, p_base, p_data, p_nonce, and nest_read rows carry id/rev/data. Server SQL and nonce deduplication still require direct verification; no live transport enabled.
+- Next: validate latest CI, add durable editable snapshot and pending overlay, staged drafts/recovery, and mock-transport integration. Then connect the normal native editor only after safety gates, modernize iPhone dashboard/widgets/watchOS. Production PWA and Supabase untouched, Diana test last.
