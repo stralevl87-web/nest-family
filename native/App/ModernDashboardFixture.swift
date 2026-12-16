@@ -55,7 +55,13 @@ struct ModernDashboardFixture: View {
         }
         .tint(accent)
         .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
-        .task { await load() }
+        .task {
+            await load()
+            DemoPhoneCompanion.shared.activate()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: DemoPhoneCompanion.changed)) { _ in
+            Task { await load() }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await load() } }
         }
