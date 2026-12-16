@@ -37,3 +37,9 @@ button:disabled{opacity:.48;cursor:default}
 .done-section>summary{font-weight:650;cursor:pointer;padding:12px 0;min-height:44px;align-content:center}
 .quick-editor-actions{flex-wrap:wrap;margin-top:14px}
 #fields>.row{flex-wrap:wrap}
+
+/* Explicit completed-task toggle (all planning screens). */
+.completed-section{margin:12px 0}
+.completed-toggle{display:flex;align-items:center;gap:8px;width:100%;text-align:left;font-weight:650;background:var(--soft);padding:11px 12px;min-height:44px}
+.completed-toggle span{font-size:22px;line-height:1}
+.completed-section>.card{margin-top:6px}
