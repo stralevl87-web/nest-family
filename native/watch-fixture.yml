@@ -1,0 +1,26 @@
+name: NESTWatchFixture
+options:
+  deploymentTarget:
+    watchOS: "10.0"
+packages:
+  NestCore:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: 5.0
+    MARKETING_VERSION: 1.1.0
+    CURRENT_PROJECT_VERSION: 1
+targets:
+  NESTWatchFixture:
+    type: application
+    platform: watchOS
+    sources: [WatchFixture]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.stralevl87.nest.watchfixture
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: NEST Demo
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_WKWatchOnly: YES
+    dependencies:
+      - package: NestCore
