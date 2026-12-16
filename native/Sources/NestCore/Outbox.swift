@@ -24,6 +24,8 @@ public struct NestPendingWrite: Codable, Sendable {
 public struct NestStoredConflict: Codable, Sendable {
     public let operation: NestPendingWrite
     public let rawResponse: Data
+    /// Latest local edit at the time of conflict, if newer than the sent write.
+    public let stagedDraft: NestPendingWrite?
     public var revision: Int {
         get throws {
             guard case .conflict(let rev, _) = try NestWriteResult.decode(rawResponse, for: operation.request())
@@ -45,6 +47,13 @@ public struct NestOutbox: Codable, Sendable {
     public let scope: UUID
     public private(set) var pending: [NestPendingWrite] = []
     public static let maxPending = 200
+    /// Never sent directly: one latest follow-up per immutable pending write.
+    /// Optional to decode older persisted queues.
+    public private(set) var stagedDrafts: [String: NestPendingWrite]?
+
+    public func latestEdit(id: String) -> NestPendingWrite? {
+        stagedDrafts?[id] ?? pending.first(where: { $0.id == id })
+    }
     public private(set) var conflict: NestStoredConflict?
     // Optional for compatibility with already persisted v1 queues.
     public private(set) var resolvedConflicts: [NestStoredConflict]?
@@ -58,6 +67,14 @@ public struct NestOutbox: Codable, Sendable {
               Set(pending.map(\.nonce)).count == pending.count
         else { throw NestCloudError.invalidResponse }
         for operation in pending { _ = try operation.request() }
+        let drafts = stagedDrafts ?? [:]
+        var nonces = Set(pending.map(\.nonce))
+        for (id, draft) in drafts {
+            guard let original = pending.first(where: { $0.id == id }),
+                  draft.id == id, draft.base == original.base,
+                  nonces.insert(draft.nonce).inserted else { throw NestCloudError.invalidResponse }
+            _ = try draft.request()
+        }
         if let conflict {
             guard let first = pending.first,
                   first.id == conflict.operation.id, first.nonce == conflict.operation.nonce,
@@ -65,23 +82,48 @@ public struct NestOutbox: Codable, Sendable {
                   conflict.rawResponse.count <= 48_000
             else { throw NestCloudError.invalidResponse }
             _ = try conflict.revision
+            let currentDraft = drafts[first.id]
+            guard currentDraft?.nonce == conflict.stagedDraft?.nonce,
+                  currentDraft?.payload == conflict.stagedDraft?.payload,
+                  currentDraft?.base == conflict.stagedDraft?.base,
+                  currentDraft?.id == conflict.stagedDraft?.id else { throw NestCloudError.invalidResponse }
         }
         let archived = resolvedConflicts ?? []
         guard archived.count <= Self.maxResolvedConflicts else { throw NestCloudError.invalidResponse }
         for entry in archived {
             guard entry.rawResponse.count <= 48_000 else { throw NestCloudError.invalidResponse }
             _ = try entry.revision
+            if let draft = entry.stagedDraft {
+                guard draft.id == entry.operation.id, draft.base == entry.operation.base,
+                      draft.nonce != entry.operation.nonce else { throw NestCloudError.invalidResponse }
+                _ = try draft.request()
+            }
         }
     }
 
-    /// One immutable outstanding write per record. Later edits must wait
-    /// for resolution so they cannot silently change an in-flight operation.
+    /// One immutable outstanding write per record. Use stageEdit for follow-ups.
     public mutating func enqueue(_ request: NestWriteRequest) throws {
         try validate(scope: scope)
         guard pending.count < Self.maxPending,
-              !pending.contains(where: { $0.id == request.id || $0.nonce == request.nonce })
+              !pending.contains(where: { $0.id == request.id || $0.nonce == request.nonce }),
+              !(stagedDrafts ?? [:]).values.contains(where: { $0.nonce == request.nonce })
         else { throw NestCloudError.invalidResponse }
         pending.append(NestPendingWrite(request))
+    }
+
+    /// Compare-and-set: a stale editor must reload rather than overwrite
+    /// a newer local draft or an operation promoted by acknowledgement.
+    public mutating func stageEdit(_ request: NestWriteRequest, expectedNonce: UUID) throws {
+        try validate(scope: scope)
+        guard conflict?.operation.id != request.id,
+              let latest = latestEdit(id: request.id), latest.nonce == expectedNonce,
+              latest.base == request.base,
+              !pending.contains(where: { $0.nonce == request.nonce }),
+              !(stagedDrafts ?? [:]).values.contains(where: { $0.nonce == request.nonce })
+        else { throw NestCloudError.invalidResponse }
+        var drafts = stagedDrafts ?? [:]
+        drafts[request.id] = NestPendingWrite(request)
+        stagedDrafts = drafts
     }
 
     /// Remove only the precise acknowledged operation. Conflicts stay queued
@@ -93,8 +135,18 @@ public struct NestOutbox: Codable, Sendable {
         else { return false }
         let result = try NestWriteResult.decode(response, for: pending[index].request())
         switch result {
-        case .accepted:
-            pending.remove(at: index)
+        case .accepted(let revision):
+            if let draft = stagedDrafts?[id] {
+                // The acknowledged operation cannot be modified. Promote
+                // the latest unsent edit at the newly confirmed revision.
+                let next = try NestWriteRequest(id: id, base: revision,
+                    nonce: draft.nonce, payload: draft.payload)
+                pending.remove(at: index)
+                pending.append(NestPendingWrite(next))
+                stagedDrafts?.removeValue(forKey: id)
+            } else {
+                pending.remove(at: index)
+            }
             return true
         case .conflict:
             return false
@@ -107,7 +159,7 @@ public struct NestOutbox: Codable, Sendable {
               first.nonce == nonce, response.count <= 48_000 else {
             throw NestCloudError.invalidResponse
         }
-        let entry = NestStoredConflict(operation: first, rawResponse: response)
+        let entry = NestStoredConflict(operation: first, rawResponse: response, stagedDraft: stagedDrafts?[id])
         _ = try entry.revision
         conflict = entry
     }
@@ -131,7 +183,8 @@ public struct NestOutbox: Codable, Sendable {
             // A missing remote record must not be recreated implicitly.
             guard revision > 0 else { throw NestCloudError.invalidResponse }
             let request = try NestWriteRequest(id: current.operation.id, base: revision, payload: payload)
-            guard !pending.contains(where: { $0.nonce == request.nonce }) else {
+            guard !pending.contains(where: { $0.nonce == request.nonce }),
+                  !(stagedDrafts ?? [:]).values.contains(where: { $0.nonce == request.nonce }) else {
                 throw NestCloudError.invalidResponse
             }
             replacement = NestPendingWrite(request)
@@ -140,6 +193,7 @@ public struct NestOutbox: Codable, Sendable {
         archived.append(current)
         if let replacement { pending[0] = replacement }
         else { pending.removeFirst() }
+        stagedDrafts?.removeValue(forKey: current.operation.id)
         resolvedConflicts = archived
         conflict = nil
     }
