@@ -88,7 +88,26 @@ public struct WidgetSnapshot: Codable, Sendable {
         }
         return Self(created: now, day: day, counts: counts, totals: totals)
     }
+    public var valid: Bool {
+        let owners = Set(["all","a","d","g"])
+        guard Set(counts.keys) == owners, Set(totals.keys) == owners,
+              NestCalendar.date(day) != nil else { return false }
+        for owner in owners {
+            guard let count = counts[owner], let total = totals[owner],
+                  count >= 0, total >= count else { return false }
+        }
+        // Subtract rather than add untrusted integers to avoid overflow.
+        guard let allCount = counts["all"], let aCount = counts["a"], let dCount = counts["d"], let gCount = counts["g"],
+              let allTotal = totals["all"], let aTotal = totals["a"], let dTotal = totals["d"], let gTotal = totals["g"],
+              aCount <= allCount, dCount <= allCount - aCount, gCount == allCount - aCount - dCount,
+              aTotal <= allTotal, dTotal <= allTotal - aTotal, gTotal == allTotal - aTotal - dTotal else { return false }
+        return true
+    }
+    public func expiry(calendar c: Calendar = NestCalendar.calendar()) -> Date {
+        let midnight = c.dateInterval(of: .day, for: created)?.end ?? created
+        return min(created.addingTimeInterval(1800), midnight)
+    }
     public func isCurrent(now: Date = Date(), calendar c: Calendar = NestCalendar.calendar()) -> Bool {
-        day == NestCalendar.key(now, calendar: c) && now.timeIntervalSince(created) >= 0 && now.timeIntervalSince(created) < 1800
+        valid && day == NestCalendar.key(now, calendar: c) && now >= created && now < expiry(calendar: c)
     }
 }
