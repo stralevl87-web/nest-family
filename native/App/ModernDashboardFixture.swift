@@ -1,9 +1,10 @@
 #if DEBUG
 import SwiftUI
 import NestCore
+import WidgetKit
 
-/// Isolated, durable UI prototype. No cloud, credentials, notifications or
-/// widget writes. Launch explicitly with --modern-ui-fixture.
+/// Isolated UI prototype. No cloud, credentials or notifications.
+/// Only the separate debug widget summary key is written.
 @MainActor
 struct ModernDashboardFixture: View {
     @State private var workspace: NestLocalWorkspace?
@@ -19,6 +20,7 @@ struct ModernDashboardFixture: View {
     @State private var extrasRecord: NestVisibleRecord?
     @AppStorage("nest.modern.fixture.appearance") private var appearance = 0
     @State private var ready = false
+    @Environment(\.scenePhase) private var scenePhase
 
     private let accent = Color(red: 0.24, green: 0.43, blue: 0.36)
     private let owners = ["all", "a", "d", "g"]
@@ -55,6 +57,19 @@ struct ModernDashboardFixture: View {
         .tint(accent)
         .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
         .task { await load() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { publishDemoSummary() }
+        }
+        .onOpenURL { url in
+            guard url.scheme == "nest-family", url.host == "demo",
+                  url.query == nil, url.fragment == nil, url.user == nil,
+                  url.password == nil, url.port == nil,
+                  owners.contains(String(url.path.dropFirst())),
+                  url.path == "/" + String(url.path.dropFirst()) else { return }
+            owner = String(url.path.dropFirst())
+            selectedDate = Date()
+            tab = 0
+        }
         .sheet(item: $editing) { record in
             ExpandedFixtureEditor(record: record, defaultOwner: owner, defaultDate: day) { type, fields in
                 try await save(record, type: type, fields: fields)
@@ -369,6 +384,7 @@ struct ModernDashboardFixture: View {
                 rows = try await active.acceptRead(Self.seed())
             } else { rows = restored }
             ready = true
+            publishDemoSummary()
             error = nil
         } catch { self.error = error.localizedDescription }
     }
@@ -379,6 +395,7 @@ struct ModernDashboardFixture: View {
         defer { busy = false }
         if let record { rows = try await workspace.saveFields(of: record, fields: fields) }
         else { rows = try await workspace.createTask(type: type, fields: fields) }
+        publishDemoSummary()
     }
 
     private func createList(_ title: String, _ parent: String?) async throws {
@@ -386,6 +403,7 @@ struct ModernDashboardFixture: View {
         busy = true
         defer { busy = false }
         rows = try await workspace.createList(title: title, parent: parent)
+        publishDemoSummary()
     }
 
     private func updateList(_ record: NestVisibleRecord, _ title: String?, _ done: Bool?) async throws {
@@ -393,6 +411,7 @@ struct ModernDashboardFixture: View {
         busy = true
         defer { busy = false }
         rows = try await workspace.saveList(of: record, title: title, done: done)
+        publishDemoSummary()
     }
 
     private func saveExtras(_ record: NestVisibleRecord, extras: NestTaskExtras) async throws {
@@ -400,6 +419,7 @@ struct ModernDashboardFixture: View {
         busy = true
         defer { busy = false }
         rows = try await workspace.saveExtras(of: record, extras: extras)
+        publishDemoSummary()
     }
 
     private func toggle(_ record: NestVisibleRecord, completed: Bool, on selectedDay: String) async {
@@ -408,8 +428,17 @@ struct ModernDashboardFixture: View {
         defer { busy = false }
         do {
             rows = try await workspace.saveCompletion(of: record, completed: completed, day: selectedDay)
+            publishDemoSummary()
             error = nil
         } catch { self.error = error.localizedDescription }
+    }
+
+    private func publishDemoSummary() {
+        guard ready,
+              let data = try? JSONEncoder().encode(WidgetSnapshot.make(rows: rows.map { $0.record.row })),
+              let defaults = UserDefaults(suiteName: WidgetSnapshot.group) else { return }
+        defaults.set(data, forKey: "nest-demo-widget-summary-v1")
+        WidgetCenter.shared.reloadTimelines(ofKind: "NestDemoToday")
     }
 
     private static func seed() throws -> Data {
