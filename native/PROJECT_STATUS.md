@@ -110,3 +110,11 @@ Resume from this file if a development chat is interrupted.
 - Title/notes editor saves through durable workspace and asks before discarding unsaved changes. Separate completion/undo control saves through workspace and preserves selected occurrence date (b24f1f6, 7d5642f, 758113f). Added one portable completion/undo test (01629b2).
 - No new task creation, full field editor, list/entry UI, notification controls or real account integration yet. Theme is session-only in fixture. Seed data uses initial fixture launch date. New CI and visual Apple SDK/device tests unconfirmed.
 - Next: confirm latest Core, investigate macOS/iOS runner cancellations, add task creation and full editor with durable base-zero records, then lists/notifications and reusable dashboard integration. Keep main app read-only until actual SQL/nonce and auth/backup safety gates; PWA and Supabase unchanged. Diana test last.
+
+## Expanded task and event editor checkpoint
+- Modern dashboard checkpoint e01ea33: Core successful, iOS queued at observation (run 49880175480).
+- Added durable creation using base revision zero and a permanent UUID, with separate display revision for local records; cloud reads still reject revision zero (73fb4ff). Repeated edits retain the original base until acknowledgement.
+- Added validated title, notes, owner, date, recurrence/end date, task priority and event start/end fields, preserving untouched PWA JSON fields (b48cdc8). Existing reminders and subtasks remain preserved; invalid combinations and recurrence changes that reinterpret existing completion are blocked.
+- Workspace create/edit operations persist atomically, and the isolated DEBUG dashboard now has an add button and expanded task/event editor (fd45b91, 5b3b309, c36a239). Reminder/checklist editing, deletion and actual cloud writes are not yet enabled.
+- Three new portable tests (2086a8a) cover durable base-zero creation/editing, validation, and field preservation. Latest Core and Apple SDK compilation not yet verified.
+- Next: verify CI, add lists/checklists and reminders on synthetic data; test iOS build and actual SQL contract before enabling production editing. PWA/Supabase unchanged; Diana test last.
