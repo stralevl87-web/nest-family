@@ -133,11 +133,11 @@ public actor NestLocalWorkspace {
             let record = try snapshot.records(scope: identity.userID)
                 .first(where: { $0.row.id == conflict.operation.id })
             let revision = try conflict.revision
-            if revision == 0 {
-                guard record == nil else { throw NestCloudError.invalidResponse }
-            } else {
-                guard let record, record.row.rev == revision else { throw NestCloudError.invalidResponse }
-            }
+            // Missing-row semantics and concurrent remote changes require a
+            // separately reviewed flow; fail closed rather than resurrecting
+            // an older receipt or exposing a different version.
+            guard revision > 0, let record, record.row.rev == revision
+            else { throw NestCloudError.invalidResponse }
             try await outbox.confirmSavedRead(from: snapshots)
         }
         try await coordinator.resolveConflict(nonce: nonce, reviewedResponse: reviewedResponse, choice: choice)
