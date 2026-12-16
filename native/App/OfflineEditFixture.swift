@@ -9,6 +9,7 @@ struct OfflineEditFixture: View {
     @State private var title = ""
     @State private var notes = ""
     @State private var pending = false
+    @State private var latestNonce: UUID?
     @State private var busy = false
     @State private var message = ""
     private let id = "00000000-0000-4000-8000-000000000101"
@@ -24,13 +25,13 @@ struct OfflineEditFixture: View {
         NavigationStack {
             Form {
                 Section("Тестовые данные · без облака") {
-                    TextField("Название", text: $title)
-                    TextField("Заметки", text: $notes, axis: .vertical)
+                    TextField("Название", text: $title).disabled(busy)
+                    TextField("Заметки", text: $notes, axis: .vertical).disabled(busy)
                     Button("Сохранить локально") { Task { await save() } }
-                        .disabled(busy || pending || record == nil || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(busy || record == nil || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     if pending {
                         Label("Сохранено локально · ожидает отправки", systemImage: "internaldrive")
-                        Text("Повторное редактирование этой записи пока заблокировано.").font(.caption)
+                        Text("Можно продолжать редактировать без интернета.").font(.caption)
                     }
                     if !message.isEmpty { Text(message).font(.footnote) }
                 }
@@ -49,10 +50,12 @@ struct OfflineEditFixture: View {
             let original = try NestEditableRecord(id: id, revision: 1,
                 payload: Data("{\"id\":\"\(id)\",\"type\":\"task\",\"title\":\"Тестовая задача\",\"notes\":\"\",\"future\":true}".utf8))
             let queue = try await store().load()
-            if let operation = queue.pending.first {
+            if let operation = queue.latestEdit(id: id) {
+                latestNonce = operation.nonce
                 record = try NestEditableRecord(id: operation.id, revision: operation.base, payload: operation.payload)
                 pending = true
             } else {
+                latestNonce = nil
                 record = original
                 pending = false
             }
@@ -63,12 +66,19 @@ struct OfflineEditFixture: View {
     }
 
     @MainActor private func save() async {
-        guard !busy, !pending, let record else { return }
+        guard !busy, let record else { return }
         busy = true
         defer { busy = false }
         do {
             let request = try record.edit(title: title, notes: notes)
-            try await store().enqueue(request)
+            let next = try NestEditableRecord(id: request.id, revision: request.base, payload: request.originalPayload)
+            if let latestNonce {
+                try await store().stageEdit(request, expectedNonce: latestNonce)
+            } else {
+                try await store().enqueue(request)
+            }
+            self.latestNonce = request.nonce
+            self.record = next
             pending = true
             message = ""
         } catch { message = "Не сохранено: \(error.localizedDescription)" }
