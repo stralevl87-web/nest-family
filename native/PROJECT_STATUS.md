@@ -45,3 +45,10 @@ Resume from this file if a development chat is interrupted.
 - Displays last sync date/time and stale/offline status. Foreground and network reconnect trigger read refresh; pending refresh while busy is coalesced. Cached reads do not update WidgetKit timestamps or write to cloud.
 - Three additional portable test methods (16 expected total). Actual iOS cache protection, network lifecycle and UI tests remain outstanding; no offline editing or upload queue yet. Cache directory may be purged by iOS; not a backup. PWA and production database untouched.
 - Next: confirm CI, test Apple SDK, mock refresh/read HTTP and cache lifecycle; design write contract and durable outbox without production writes.
+
+## Durable write queue checkpoint — native/v1.1-sync
+- Write contract and in-memory outbox preserve unknown payload fields, immutable nonce and base revision; conflicts and malformed replies do not remove pending writes.
+- Core CI on 1e0314e5: successful (run 49868108679); iOS was queued at last observation. Previous cancelled iOS jobs do not establish a compilation failure or success.
+- Added NestOutboxFile (07c00c10): actor-serialized atomic persistence per login scope, bounded storage, complete file protection on iOS/watchOS, fail-closed decoding. Use one actor per scope in private Application Support; not yet wired into FamilyStore. Separate scope files are not shared across accounts. Logout/re-login recovery and cleanup policy still need design before enabling edits.
+- Added three synthetic storage tests (e55fe070): restart and acknowledgement, scope isolation/corruption, concurrent enqueue. CI results for these new tests are not yet verified.
+- Next: verify storage CI, implement mock-transport synchronization coordinator with immutable retries and explicit conflicts, then protected offline edit UI. Live write transport remains disabled; no Supabase changes, PWA changes, or real family data access. Test with Diana only after all features and local-device checks.
