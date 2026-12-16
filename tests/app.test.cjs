@@ -48,6 +48,11 @@ function appHarness(source,recoverySource){
  reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=true;rpc=async(name)=>{if(name==='nest_read')return [{id,rev:1,data:item}];throw Error('unexpected write')};
  const preview=await recoveryPlan({items:{[id]:item,[id2]:missing}});check(preview.items.length===1&&preview.items[0].id===id2,'cloud recovery skips remote ID');
 
+
+reset();store.items[id]={...item,title:'Buy milk',owner:'a'};store.items[id2]={id:id2,type:'event',title:'Buy flowers',owner:'d',date:'2026-12-17'};check(searchMatches('buy','task','a').length===1,'search type and owner');check(searchMatches('buy','event','a').length===0,'search owner exclusion');check(searchMatches('BUY','all','all').length===2,'case insensitive search');
+reset();store.items[id]={...item,type:'list',title:'Groceries'};store.items[id2]={id:id2,type:'entry',title:'Milk',parent:id};check(searchMatches('groceries','entry','g').length===1,'search by parent list');store.items[id].deleted=true;check(searchMatches('milk').length===0,'exclude deleted parent');
+reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=true;store.items[id]={...item,rev:4};rpc=async()=>[{id,rev:3,data:{...item,title:'stale'}}];await sync();check(store.items[id].rev===4&&store.items[id].title==='one','ignore stale cloud revision');
+reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=false;put(item);store.backup={[id]:{local:item,remote:{...item,title:'remote'},rev:2}};navigator.onLine=true;let conflictWrites=0;rpc=async(name)=>{if(name==='nest_write'){conflictWrites++;throw Error('unexpected retry')}return [{id,rev:2,data:{...item,title:'remote'}}]};await sync();check(conflictWrites===0&&store.queue[id]&&cloudError==='Есть конфликт','conflict not retried automatically');
  return count;
  })();
  `)(localStorage,document,window,navigator,crypto,structuredClone,TextEncoder,FormData,confirm,{clear:()=>{map.clear();failStorage=false;confirmAnswer=false},fail:v=>failStorage=v,dialog,entries:v=>formEntries=v,confirm:v=>confirmAnswer=v},{warn:()=>{}});
