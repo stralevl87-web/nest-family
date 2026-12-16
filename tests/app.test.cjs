@@ -71,6 +71,8 @@ reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=false;put(item);st
  reset();controls.dialog.open=true;pushBusy=true;let prevented=0;check(requestModalClose({preventDefault(){prevented++},stopPropagation(){prevented++}})&&!controls.dialog.open&&prevented===2,'close works during background push check');pushBusy=false;
  controls.dialog.open=true;modalBusy=true;check(!requestModalClose()&&controls.dialog.open,'explicit save retains dialog');modalBusy=false;check(requestModalClose()&&!controls.dialog.open,'close after save');
  controls.dialog.open=true;controls.entries([['title','dirty']]);editorBaseline='old';controls.confirm(false);check(!requestModalClose()&&controls.dialog.open,'dirty task still protected');controls.confirm(true);check(requestModalClose()&&!controls.dialog.open,'confirmed close');
+
+ reset();pushBusy=false;check(publishedShell("const CACHE='nest-shell-v100-rc3';")===SHELL_VERSION,'published shell parser');check(publishedShell('<html>error</html>')===null,'reject invalid version response');check(updateCanReload(),'safe update gate');syncing=true;check(!updateCanReload(),'block reload during sync');syncing=false;pushBusy=true;check(!updateCanReload(),'block reload during push registration');pushBusy=false;modalBusy=true;check(!updateCanReload(),'block reload during save');modalBusy=false;controls.dialog.open=true;controls.entries([['title','dirty']]);editorBaseline='old';check(!updateCanReload(),'block reload with dirty form');
  return count;
  })();
  `)(localStorage,document,window,navigator,crypto,structuredClone,TextEncoder,FormData,confirm,{clear:()=>{map.clear();failStorage=false;confirmAnswer=false},fail:v=>failStorage=v,dialog,entries:v=>formEntries=v,confirm:v=>confirmAnswer=v},{warn:()=>{}});
