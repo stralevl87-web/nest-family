@@ -27,3 +27,8 @@ Updated: 2026-12-16
 7. Keep PWA operational throughout. No production data migrations without a separate reviewed plan.
 
 Resume from this file if a development chat is interrupted.
+
+## Auth foundation branch: native/v1.1-auth
+- Adds refresh-token response validation, expiry/refresh threshold model, refresh RPC, private device-only Keychain vault, two portable tests (12 total expected).
+- Vault not yet wired to FamilyStore: no persistent sessions or automatic refresh in the running app yet. Next: integrate rotation, logout, single-flight refresh, transient failures, and mock HTTP tests; then verify on Apple SDK and device. No live cloud requests or production changes.
+- Foundation CI run 49863456803: portable core passed; iOS queued at last check. Auth branch requires its own CI.

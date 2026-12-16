@@ -85,4 +85,28 @@ final class NestCoreTests: XCTestCase {
         XCTAssertEqual(s.counts, ["all":2,"a":0,"d":1,"g":1])
         XCTAssertEqual(s.totals, ["all":3,"a":1,"d":1,"g":1])
     }
+
+    func testSessionRefreshThresholdAndRoundTrip() throws {
+        let data = Data(#"{"access_token":"access","refresh_token":"refresh","expires_in":3600}"#.utf8)
+        let session = try JSONDecoder().decode(NestSession.self, from: data)
+        XCTAssertTrue(session.valid)
+        let now = Date(timeIntervalSince1970: 1000)
+        let stored = NestStoredSession(session: session, receivedAt: now)
+        XCTAssertFalse(stored.needsRefresh(now: now.addingTimeInterval(3539)))
+        XCTAssertTrue(stored.needsRefresh(now: now.addingTimeInterval(3540)))
+        let restored = try JSONDecoder().decode(NestStoredSession.self, from: JSONEncoder().encode(stored))
+        XCTAssertEqual(restored.session.refreshToken, "refresh")
+        XCTAssertEqual(restored.expiresAt, stored.expiresAt)
+    }
+    func testRejectInvalidSession() throws {
+        for json in [
+            #"{"access_token":"","refresh_token":"r","expires_in":3600}"#,
+            #"{"access_token":"a","refresh_token":"","expires_in":3600}"#,
+            #"{"access_token":"a","refresh_token":"r","expires_in":0}"#,
+            #"{"access_token":"a","refresh_token":"r","expires_in":9999999}"#
+        ] {
+            XCTAssertFalse(try JSONDecoder().decode(NestSession.self, from: Data(json.utf8)).valid)
+        }
+        XCTAssertThrowsError(try JSONDecoder().decode(NestSession.self, from: Data(#"{"access_token":"a","expires_in":3600}"#.utf8)))
+    }
 }

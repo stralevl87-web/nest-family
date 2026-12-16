@@ -15,10 +15,27 @@ public enum NestCloudError: LocalizedError {
         }
     }
 }
-public struct NestSession: Decodable, Sendable {
+public struct NestSession: Codable, Sendable {
     public let accessToken: String
+    public let refreshToken: String
     public let expiresIn: Int
-    enum CodingKeys: String, CodingKey { case accessToken = "access_token", expiresIn = "expires_in" }
+    enum CodingKeys: String, CodingKey {
+        case accessToken = "access_token", refreshToken = "refresh_token", expiresIn = "expires_in"
+    }
+    public var valid: Bool {
+        !accessToken.isEmpty && !refreshToken.isEmpty && expiresIn > 0 && expiresIn <= 604800
+    }
+}
+public struct NestStoredSession: Codable, Sendable {
+    public let session: NestSession
+    public let expiresAt: Date
+    public init(session: NestSession, receivedAt: Date = Date()) {
+        self.session = session
+        self.expiresAt = receivedAt.addingTimeInterval(Double(session.expiresIn))
+    }
+    public func needsRefresh(now: Date = Date()) -> Bool {
+        expiresAt.timeIntervalSince(now) <= 60
+    }
 }
 public struct NestCloud: Sendable {
     private let root: URL
@@ -42,7 +59,13 @@ public struct NestCloud: Sendable {
     }
     public func signIn(email: String, password: String) async throws -> NestSession {
         let s = try JSONDecoder().decode(NestSession.self, from: await request(path: "/auth/v1/token?grant_type=password", body: ["email":email,"password":password]))
-        guard !s.accessToken.isEmpty, s.expiresIn > 0 else { throw NestCloudError.invalidResponse }
+        guard s.valid else { throw NestCloudError.invalidResponse }
+        return s
+    }
+    public func refresh(refreshToken: String) async throws -> NestSession {
+        guard !refreshToken.isEmpty else { throw NestCloudError.unauthorized }
+        let s = try JSONDecoder().decode(NestSession.self, from: await request(path: "/auth/v1/token?grant_type=refresh_token", body: ["refresh_token": refreshToken]))
+        guard s.valid else { throw NestCloudError.invalidResponse }
         return s
     }
     public func read(token: String) async throws -> [NestRow] {
