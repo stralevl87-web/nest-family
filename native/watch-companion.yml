@@ -1,0 +1,26 @@
+name: NESTWatchCompanion
+options:
+  deploymentTarget:
+    watchOS: "10.0"
+packages:
+  NestCore:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: 5.0
+    MARKETING_VERSION: 1.1.0
+    CURRENT_PROJECT_VERSION: 1
+targets:
+  NESTWatchCompanion:
+    type: application
+    platform: watchOS
+    sources: [WatchCompanion]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.stralevl87.nest.watchcompanion
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: NEST Link
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.stralevl87.nest
+    dependencies:
+      - package: NestCore
