@@ -262,6 +262,11 @@ struct HomeView: View {
         .tint(accent)
         .task { store.setForeground(scenePhase == .active); await store.restore() }
         .onChange(of: scenePhase) { _, phase in store.setForeground(phase == .active) }
+        .onOpenURL { url in
+            guard let group = NestWidgetRoute.owner(from: url) else { return }
+            owner = group
+            date = Date()
+        }
     }
     private var login: some View {
         Form {
