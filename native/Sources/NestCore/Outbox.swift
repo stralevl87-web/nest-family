@@ -50,6 +50,9 @@ public struct NestOutbox: Codable, Sendable {
     /// Never sent directly: one latest follow-up per immutable pending write.
     /// Optional to decode older persisted queues.
     public private(set) var stagedDrafts: [String: NestPendingWrite]?
+    /// Accepted payloads stay visible until a validated cloud read catches up.
+    /// The base field here is the acknowledged revision, not the sent base.
+    public private(set) var acceptedAwaitingRead: [String: NestPendingWrite]?
 
     public func latestEdit(id: String) -> NestPendingWrite? {
         stagedDrafts?[id] ?? pending.first(where: { $0.id == id })
@@ -67,6 +70,12 @@ public struct NestOutbox: Codable, Sendable {
               Set(pending.map(\.nonce)).count == pending.count
         else { throw NestCloudError.invalidResponse }
         for operation in pending { _ = try operation.request() }
+        let receipts = acceptedAwaitingRead ?? [:]
+        guard receipts.count <= Self.maxPending else { throw NestCloudError.invalidResponse }
+        for (id, receipt) in receipts {
+            guard id == receipt.id, receipt.base > 0 else { throw NestCloudError.invalidResponse }
+            _ = try receipt.request()
+        }
         let drafts = stagedDrafts ?? [:]
         var nonces = Set(pending.map(\.nonce))
         for (id, draft) in drafts {
@@ -136,6 +145,15 @@ public struct NestOutbox: Codable, Sendable {
         let result = try NestWriteResult.decode(response, for: pending[index].request())
         switch result {
         case .accepted(let revision):
+            var receipts = acceptedAwaitingRead ?? [:]
+            guard receipts[id] != nil || receipts.count < Self.maxPending else {
+                throw NestCloudError.invalidResponse
+            }
+            let sent = pending[index]
+            let receipt = try NestWriteRequest(id: id, base: revision, nonce: nonce, payload: sent.payload)
+            if let existing = receipts[id], existing.base > revision {
+                throw NestCloudError.invalidResponse
+            }
             if let draft = stagedDrafts?[id] {
                 // The acknowledged operation cannot be modified. Promote
                 // the latest unsent edit at the newly confirmed revision.
@@ -147,9 +165,22 @@ public struct NestOutbox: Codable, Sendable {
             } else {
                 pending.remove(at: index)
             }
+            receipts[id] = NestPendingWrite(receipt)
+            acceptedAwaitingRead = receipts
             return true
         case .conflict:
             return false
+        }
+    }
+
+    /// Call only after the validated snapshot is durably saved. Never discard
+    /// a receipt merely because its row is absent in a cloud read.
+    mutating func confirmRead(_ snapshot: NestEditableSnapshot) throws {
+        try validate(scope: scope)
+        let records = try snapshot.records(scope: scope)
+        let revisions = Dictionary(uniqueKeysWithValues: records.map { ($0.row.id, $0.row.rev) })
+        acceptedAwaitingRead = (acceptedAwaitingRead ?? [:]).filter {
+            (revisions[$0.key] ?? 0) < $0.value.base
         }
     }
 
