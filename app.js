@@ -95,7 +95,7 @@ async function registerPush(sub){
 async function disconnectPush(){
  const saved=read(PUSH_META,null);
  const reg='serviceWorker'in navigator?await navigator.serviceWorker.getRegistration():null;
- const sub=reg?await reg.pushManager.getSubscription():null;
+ const sub=reg?.pushManager?await reg.pushManager.getSubscription():null;
  const endpoints=[...new Set([saved?.endpoint,sub?.endpoint].filter(Boolean))];
  for(const endpoint of endpoints)await rpc('nest_push_unregister',{p_endpoint:endpoint});
  if(sub&&!(await sub.unsubscribe()))throw Error('Не удалось отключить подписку. Повторите действие.');
