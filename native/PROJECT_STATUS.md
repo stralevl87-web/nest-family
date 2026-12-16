@@ -32,3 +32,9 @@ Resume from this file if a development chat is interrupted.
 - Adds refresh-token response validation, expiry/refresh threshold model, refresh RPC, private device-only Keychain vault, two portable tests (12 total expected).
 - Vault not yet wired to FamilyStore: no persistent sessions or automatic refresh in the running app yet. Next: integrate rotation, logout, single-flight refresh, transient failures, and mock HTTP tests; then verify on Apple SDK and device. No live cloud requests or production changes.
 - Foundation CI run 49863456803: portable core passed; iOS queued at last check. Auth branch requires its own CI.
+
+## Auth integration checkpoint
+- FamilyStore now restores opted-in Keychain sessions on launch; serializes operations with a busy gate; renews on expiry/one unauthorized read; persists rotated tokens before further requests; generation guards discard late results after logout.
+- Explicit refresh rejection clears local credentials and widget; transient or ambiguous errors retain in-memory rows and session. Local logout does not revoke the independent PWA session. If Keychain persistence fails, automatic restore is disabled and UI warns; no disk task cache yet.
+- 13 portable test methods expected; added explicit refresh-error classification tests. App integration, Keychain operations, refresh HTTP contract and device tests not yet verified. The previous foundation run still has iOS queued; no auth workflow run visible before this commit.
+- Next: verify CI; test mock HTTP exchanges and UI lifecycle; then implement protected account-scoped offline cache. Do not merge into main or touch production data.

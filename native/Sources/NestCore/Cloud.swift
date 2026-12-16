@@ -4,11 +4,12 @@ import FoundationNetworking
 #endif
 
 public enum NestCloudError: LocalizedError {
-    case invalidConfig, unauthorized, invalidResponse, http(Int), duplicateIDs
+    case invalidConfig, unauthorized, sessionRejected, invalidResponse, http(Int), duplicateIDs
     public var errorDescription: String? {
         switch self {
         case .invalidConfig: return "Неверный адрес проекта или публичный ключ."
-        case .unauthorized: return "Войдите снова."
+        case .unauthorized: return "Сервер не подтвердил доступ. Повторите попытку или войдите снова."
+        case .sessionRejected: return "Сеанс завершён. Войдите снова."
         case .invalidResponse: return "Некорректный ответ сервера."
         case .http(let code): return "Ошибка сервера (HTTP \(code))."
         case .duplicateIDs: return "Повторяющиеся ID в ответе сервера."
@@ -45,6 +46,23 @@ public struct NestCloud: Sendable {
         guard let c = URLComponents(string: project), c.scheme == "https", let h = c.host, h.range(of: "^[a-z0-9-]+\\.supabase\\.co$", options: .regularExpression) != nil, c.user == nil, c.password == nil, c.port == nil, c.query == nil, c.fragment == nil, c.path.isEmpty || c.path == "/", let url = c.url, publicKey.hasPrefix("sb_publishable_") else { throw NestCloudError.invalidConfig }
         root = url; key = publicKey; self.session = session
     }
+    static func isRejectedRefresh(status: Int, data: Data) -> Bool {
+        guard (400...499).contains(status), status != 429,
+              let json = try? JSONDecoder().decode([String: String].self, from: data)
+        else {
+            // Supabase may also return a numeric "code", so inspect only the
+            // specific machine-readable error field in mixed JSON below.
+            guard (400...499).contains(status), status != 429,
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else { return false }
+            return rejectedRefreshCodes.contains(object["error_code"] as? String ?? object["code"] as? String ?? "")
+        }
+        return rejectedRefreshCodes.contains(json["error_code"] ?? json["code"] ?? "")
+    }
+    private static let rejectedRefreshCodes: Set<String> = [
+        "refresh_token_not_found", "refresh_token_already_used",
+        "session_not_found", "session_expired", "user_not_found", "user_banned"
+    ]
     private func request(path: String, body: [String:String], token: String? = nil) async throws -> Data {
         guard let url = URL(string: path, relativeTo: root)?.absoluteURL else { throw NestCloudError.invalidConfig }
         var r = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
@@ -53,6 +71,7 @@ public struct NestCloud: Sendable {
         r.httpBody = try JSONEncoder().encode(body)
         let (data, response) = try await session.data(for: r)
         guard let http = response as? HTTPURLResponse else { throw NestCloudError.invalidResponse }
+        if path == "/auth/v1/token?grant_type=refresh_token", Self.isRejectedRefresh(status: http.statusCode, data: data) { throw NestCloudError.sessionRejected }
         if http.statusCode == 401 || http.statusCode == 403 { throw NestCloudError.unauthorized }
         guard (200...299).contains(http.statusCode) else { throw NestCloudError.http(http.statusCode) }
         return data

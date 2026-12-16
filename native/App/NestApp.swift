@@ -8,41 +8,128 @@ import NestCore
     @Published private(set) var signedIn = false
     @Published private(set) var updated: Date?
     @Published var error: String?
+    private let vault = SessionVault()
+    // Only a non-secret opt-in marker lives in defaults. A failed delete must not
+    // allow a previously signed-out account to be restored on next launch.
+    private let restoreKey = "nest.auth.restoreAllowed.v1"
     private var cloud: NestCloud?
-    private var token: String?
-    private var expires = Date.distantPast
+    private var stored: NestStoredSession?
     private var generation = UUID()
+    private var attemptedRestore = false
+    private var persistenceWarning = false
     private let project = "https://hpwdogwajcpoirekmnep.supabase.co"
     private let publicKey = "sb_publishable_qtMC2CVMVtwSKCcNj1IeZA_CuLflDeF"
 
-    func signIn(email: String, password: String) async {
-        guard !busy else { return }
+    private func api() throws -> NestCloud {
+        try NestCloud(project: project, publicKey: publicKey)
+    }
+    private func persist(_ value: NestStoredSession) {
+        stored = value
+        do {
+            try vault.save(value)
+            UserDefaults.standard.set(true, forKey: restoreKey)
+            persistenceWarning = false
+        } catch {
+            UserDefaults.standard.set(false, forKey: restoreKey)
+            persistenceWarning = true
+        }
+    }
+    private func showPersistenceWarning() {
+        if persistenceWarning {
+            error = "Не удалось сохранить сеанс на устройстве. После перезапуска может потребоваться вход."
+        }
+    }
+    func restore(force: Bool = false) async {
+        guard !busy, !signedIn, force || !attemptedRestore else { return }
+        attemptedRestore = true
+        guard UserDefaults.standard.bool(forKey: restoreKey) else { return }
         busy = true; error = nil
         let g = generation
         defer { if generation == g { busy = false } }
         do {
-            let api = try NestCloud(project: project, publicKey: publicKey)
-            let session = try await api.signIn(email: email.trimmingCharacters(in: .whitespacesAndNewlines), password: password)
-            let result = try await api.read(token: session.accessToken)
+            guard let value = try vault.load() else {
+                UserDefaults.standard.set(false, forKey: restoreKey)
+                return
+            }
+            let client = try api()
+            stored = value; cloud = client; signedIn = true
+            try await loadRows(api: client, generation: g)
             guard generation == g else { return }
-            cloud = api; token = session.accessToken; expires = Date().addingTimeInterval(Double(session.expiresIn))
-            signedIn = true; apply(result)
-        } catch { if generation == g { self.error = error.localizedDescription } }
+            showPersistenceWarning()
+        } catch { handle(error, generation: g) }
+    }
+    func signIn(email: String, password: String) async {
+        guard !busy, !signedIn else { return }
+        // Do not leave the old account eligible for automatic restore.
+        UserDefaults.standard.set(false, forKey: restoreKey)
+        attemptedRestore = true
+        clearWidget()
+        busy = true; error = nil
+        let g = generation
+        defer { if generation == g { busy = false } }
+        do {
+            let client = try api()
+            let session = try await client.signIn(email: email.trimmingCharacters(in: .whitespacesAndNewlines), password: password)
+            guard generation == g else { return }
+            persist(NestStoredSession(session: session))
+            cloud = client; signedIn = true
+            try await loadRows(api: client, generation: g)
+            guard generation == g else { return }
+            showPersistenceWarning()
+        } catch { handle(error, generation: g) }
     }
     func refresh() async {
-        guard !busy, signedIn, let api = cloud, let token else { return }
-        guard expires > Date() else { signOut(); error = "Сеанс завершён. Войдите снова."; return }
+        guard !busy, signedIn, let client = cloud, stored != nil else { return }
         busy = true; error = nil
         let g = generation
         defer { if generation == g { busy = false } }
         do {
-            let result = try await api.read(token: token)
+            if persistenceWarning, let value = stored { persist(value) }
+            try await loadRows(api: client, generation: g)
             guard generation == g else { return }
-            apply(result)
-        } catch {
-            guard generation == g else { return }
-            if case NestCloudError.unauthorized = error { signOut() }
-            self.error = error.localizedDescription
+            showPersistenceWarning()
+        } catch { handle(error, generation: g) }
+    }
+    private func renew(api: NestCloud, generation g: UUID) async throws {
+        guard generation == g, let value = stored else { throw CancellationError() }
+        let next = try await api.refresh(refreshToken: value.session.refreshToken)
+        guard generation == g else { throw CancellationError() }
+        // Save the rotated token before starting any further network operation.
+        persist(NestStoredSession(session: next))
+    }
+    private func loadRows(api: NestCloud, generation g: UUID) async throws {
+        guard generation == g, let initial = stored else { throw CancellationError() }
+        var renewed = false
+        if initial.needsRefresh() {
+            try await renew(api: api, generation: g)
+            renewed = true
+        }
+        guard generation == g, let current = stored else { throw CancellationError() }
+        let result: [NestRow]
+        do {
+            result = try await api.read(token: current.session.accessToken)
+        } catch NestCloudError.unauthorized {
+            // At most one refresh per operation; a second rejection is surfaced.
+            guard !renewed else { throw NestCloudError.unauthorized }
+            try await renew(api: api, generation: g)
+            guard generation == g, let next = stored else { throw CancellationError() }
+            result = try await api.read(token: next.session.accessToken)
+        }
+        guard generation == g else { throw CancellationError() }
+        apply(result)
+    }
+    private func handle(_ failure: Error, generation g: UUID) {
+        guard generation == g else { return }
+        if case NestCloudError.sessionRejected = failure {
+            signOut()
+            if error == nil { error = "Сеанс завершён. Войдите снова." }
+        } else {
+            // Network errors, HTTP 429/5xx, and ambiguous auth errors do not
+            // erase credentials or the last successfully downloaded rows.
+            error = failure.localizedDescription
+            if persistenceWarning {
+                error = (error ?? "") + " Сеанс не сохранён на устройстве."
+            }
         }
     }
     private func apply(_ result: [NestRow]) {
@@ -52,10 +139,18 @@ import NestCore
             WidgetCenter.shared.reloadAllTimelines()
         }
     }
-    func signOut() {
-        generation = UUID(); busy = false; signedIn = false; token = nil; cloud = nil; rows = []; updated = nil; error = nil
+    private func clearWidget() {
         UserDefaults(suiteName: WidgetSnapshot.group)?.removeObject(forKey: WidgetSnapshot.storageKey)
         WidgetCenter.shared.reloadAllTimelines()
+    }
+    func signOut() {
+        generation = UUID(); attemptedRestore = true
+        UserDefaults.standard.set(false, forKey: restoreKey)
+        busy = false; signedIn = false; stored = nil; cloud = nil
+        rows = []; updated = nil; error = nil; persistenceWarning = false
+        clearWidget()
+        do { try vault.clear() }
+        catch { self.error = "Автовход отключён. Не удалось удалить сохранённый сеанс из Keychain." }
     }
 }
 
@@ -89,6 +184,7 @@ struct HomeView: View {
             }
         }
         .tint(accent)
+        .task { await store.restore() }
         .onChange(of: scenePhase) { _, phase in if phase == .active && store.signedIn { Task { await store.refresh() } } }
     }
     private var login: some View {
@@ -103,11 +199,22 @@ struct HomeView: View {
                 .disabled(store.busy || email.isEmpty || password.isEmpty)
             } header: { Text("Семейный аккаунт") }
             Section { Text("Предварительная нативная версия: только чтение. Вход и редактирование в PWA остаются независимыми.").font(.footnote) }
-            if let error = store.error { Text(error).foregroundStyle(.red) }
+            if let error = store.error {
+                Text(error).foregroundStyle(.red)
+                Button("Повторить восстановление сеанса") { Task { await store.restore(force: true) } }.disabled(store.busy)
+            }
         }
     }
     private var dashboard: some View {
         List {
+            if store.updated == nil {
+                Section {
+                    Text("Данные ещё не загружены").font(.headline)
+                    if let error = store.error { Text(error).foregroundStyle(.secondary) }
+                    Button("Повторить загрузку") { Task { await store.refresh() } }.disabled(store.busy)
+                    if store.busy { ProgressView() }
+                }
+            } else {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Ваш день").font(.headline)
@@ -131,6 +238,7 @@ struct HomeView: View {
                 ForEach(tasks) { occurrence in item(occurrence.row, completed: occurrence.completed) }
             }
             if !undated.isEmpty { Section("Без срока") { ForEach(undated) { item($0, completed: false) } } }
+            }
             Section {
                 if let updated = store.updated { Text("Обновлено: \(updated.formatted(date: .omitted, time: .shortened))").font(.footnote) }
                 if let error = store.error { Text(error).foregroundStyle(.red) }

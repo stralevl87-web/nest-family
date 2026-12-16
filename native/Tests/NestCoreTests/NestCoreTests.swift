@@ -109,4 +109,14 @@ final class NestCoreTests: XCTestCase {
         }
         XCTAssertThrowsError(try JSONDecoder().decode(NestSession.self, from: Data(#"{"access_token":"a","expires_in":3600}"#.utf8)))
     }
+
+    func testRefreshRejectionIsExplicit() {
+        let rejected = Data(#"{"code":400,"error_code":"refresh_token_not_found","msg":"invalid"}"#.utf8)
+        XCTAssertTrue(NestCloud.isRejectedRefresh(status: 400, data: rejected))
+        XCTAssertTrue(NestCloud.isRejectedRefresh(status: 401, data: Data(#"{"error_code":"session_expired"}"#.utf8)))
+        XCTAssertFalse(NestCloud.isRejectedRefresh(status: 429, data: rejected))
+        XCTAssertFalse(NestCloud.isRejectedRefresh(status: 503, data: rejected))
+        XCTAssertFalse(NestCloud.isRejectedRefresh(status: 401, data: Data(#"{"message":"temporary"}"#.utf8)))
+        XCTAssertFalse(NestCloud.isRejectedRefresh(status: 400, data: Data("not JSON".utf8)))
+    }
 }
