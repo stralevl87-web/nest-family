@@ -29,11 +29,18 @@ private struct WatchToday: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Демо · локально").font(.caption2).foregroundStyle(.secondary)
-                    Text("\(visible.filter { done.contains($0.id) }.count) из \(visible.count)")
-                        .font(.title2.monospacedDigit())
-                    ProgressView(value: Double(visible.filter { done.contains($0.id) }.count),
-                                 total: Double(max(1,visible.count)))
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("Сегодня").font(.caption.weight(.semibold))
+                            Spacer(minLength: 4)
+                            Text("\(visible.filter { done.contains($0.id) }.count)/\(visible.count)")
+                                .font(.headline.monospacedDigit())
+                        }
+                        ProgressView(value: Double(visible.filter { done.contains($0.id) }.count),
+                                     total: Double(max(1, visible.count)))
+                            .tint(.green)
+                    }
+                    .accessibilityElement(children: .combine)
                     Picker("Для кого", selection: $owner) {
                         Text("Все").tag("all")
                         Text("Алексей").tag("a")
@@ -54,7 +61,9 @@ private struct WatchToday: View {
                             HStack {
                                 Image(systemName: done.contains(task.id) ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(.green)
-                                Text(task.title).strikethrough(done.contains(task.id))
+                                Text(task.title).font(.subheadline.weight(.medium))
+                                    .strikethrough(done.contains(task.id))
+                                    .lineLimit(2)
                             }
                         }.accessibilityLabel(task.title)
                             .accessibilityValue(done.contains(task.id) ? "Выполнено" : "Не выполнено")
@@ -64,6 +73,9 @@ private struct WatchToday: View {
                     if owner == "all" || owner == "g" {
                         Label("15:00 · Прогулка", systemImage: "calendar")
                     } else { Text("Нет событий").foregroundStyle(.secondary) }
+                }
+                Section {
+                    Text("Демо · только локальные данные").font(.caption2).foregroundStyle(.secondary)
                 }
             }.navigationTitle("NEST")
         }
