@@ -84,52 +84,83 @@ async function pushCall(body){
  const j=await r.json().catch(()=>({}));if(!r.ok)throw Error((j.error||j.message||'Ошибка сервера')+' (HTTP '+r.status+')');return j;
 }
 function pushKeyBytes(s){if(!/^[A-Za-z0-9_-]{87}$/.test(s))throw Error('Некорректный публичный ключ');return Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0))}
+const PUSH_META='nest-push-device-v1';
+let pushBusy=false;
+async function registerPush(sub){
+ const id=await rpc('nest_push_register',{p_subscription:sub.toJSON(),p_person:cfg.person||'a',p_timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'});
+ if(typeof id!=='string')throw Error('Сервер не подтвердил регистрацию');
+ localStorage.setItem(PUSH_META,JSON.stringify({endpoint:sub.endpoint,id,email:auth.email}));
+ return id;
+}
+async function disconnectPush(){
+ const saved=read(PUSH_META,null);
+ const reg='serviceWorker'in navigator?await navigator.serviceWorker.getRegistration():null;
+ const sub=reg?await reg.pushManager.getSubscription():null;
+ const endpoints=[...new Set([saved?.endpoint,sub?.endpoint].filter(Boolean))];
+ for(const endpoint of endpoints)await rpc('nest_push_unregister',{p_endpoint:endpoint});
+ if(sub&&!(await sub.unsubscribe()))throw Error('Не удалось отключить подписку. Повторите действие.');
+ localStorage.removeItem(PUSH_META);
+}
 function setupPushUI(){
- const msg=$('#push-state'),enable=$('#push-enable'),test=$('#push-test');
- if(!msg||!enable||!test)return;
+ const msg=$('#push-state'),enable=$('#push-enable'),test=$('#push-test'),disable=$('#push-disable');
+ if(!msg||!enable||!test||!disable)return;
  const say=t=>{msg.textContent=t};
- let registration,key,sub,busy=false;
- const buttons=()=>{enable.disabled=busy||!registration||!key||!!sub||Notification.permission==='denied';test.disabled=busy||!sub};
+ let registration,key,sub,registered=false,busy=false;
+ const buttons=()=>{
+  enable.textContent=sub?'Зарегистрировать устройство':'Включить уведомления';
+  enable.disabled=busy||!registration||!key||registered||Notification.permission==='denied';
+  test.disabled=busy||!sub||!registered||Notification.permission==='denied';
+  disable.disabled=busy||(!sub&&!read(PUSH_META,null));
+ };
+ const work=async(fn)=>{if(busy||pushBusy)return;busy=true;pushBusy=true;buttons();try{await fn()}finally{busy=false;pushBusy=false;buttons()}};
  if(!auth||!cfg.url){say('Сначала войдите в семейный аккаунт.');return}
  if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)){say('На iPhone откройте NEST с экрана «Домой» (iOS 16.4 или новее).');return}
- enable.onclick=async()=>{
-  if(busy||!registration||!key)return;
-  busy=true;buttons();say('Подключение уведомлений…');
+ enable.onclick=()=>work(async()=>{
+  if(!registration||!key)return;
+  say('Подключение уведомлений…');
   try{
-   // Invoke directly in the user gesture, before any other asynchronous operation.
-   sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
-   say('Уведомления разрешены. Можно отправить тест.');
+   if(!sub)sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+   await registerPush(sub);registered=true;say('Устройство зарегистрировано. Можно отправить тест.');
   }catch(e){say('Не удалось включить: '+(Notification.permission==='denied'?'разрешите уведомления в настройках устройства':e.message))}
-  finally{busy=false;buttons()}
- };
- test.onclick=async()=>{
-  if(busy||!sub)return;
-  busy=true;buttons();say('Отправляем запрос…');
+ });
+ disable.onclick=()=>work(async()=>{
+  try{await disconnectPush();sub=null;registered=false;say('Уведомления на этом устройстве отключены.')}
+  catch(e){say('Не удалось отключить: '+e.message)}
+ });
+ test.onclick=()=>work(async()=>{
+  if(!sub||!registered)return;
+  say('Отправляем запрос…');
   try{
    const result=await pushCall({action:'test',subscription:sub.toJSON()});
    if(!result.queued)throw Error('Сервер не подтвердил постановку в очередь');
    say('Запрос принят. Заблокируйте экран: тест будет отправлен примерно через 10 секунд.');
   }catch(e){say('Ошибка теста: '+e.message)}
-  finally{busy=false;buttons()}
- };
- (async()=>{
+ });
+ work(async()=>{
   try{
    const reg=await navigator.serviceWorker.getRegistration();
    if(!reg||!reg.active){say('Перезапустите NEST после обновления.');return}
    registration=reg;
-   const result=await pushCall({action:'key'});key=pushKeyBytes(result.publicKey);
    sub=await reg.pushManager.getSubscription();
+   if(Notification.permission==='denied'){
+    if(sub||read(PUSH_META,null))await disconnectPush();
+    sub=null;say('Уведомления запрещены в настройках устройства.');return;
+   }
+   const result=await pushCall({action:'key'});key=pushKeyBytes(result.publicKey);
    if(sub&&sub.options.applicationServerKey){
     const existing=new Uint8Array(sub.options.applicationServerKey);
-    if(existing.length!==key.length||existing.some((v,i)=>v!==key[i])){say('Ключ подписки изменился. Требуется восстановление подписки.');registration=null;sub=null;return}
+    if(existing.length!==key.length||existing.some((v,i)=>v!==key[i])){say('Ключ подписки изменился. Отключите и снова включите уведомления.');key=null;return}
    }
-   say(Notification.permission==='denied'?'Уведомления запрещены в настройках устройства.':sub?'Уведомления разрешены. Можно отправить тест.':'Нажмите «Включить уведомления».');
-   buttons();
-  }catch(e){say('Не удалось подключить уведомления: '+e.message)}
- })();
+   if(sub){await registerPush(sub);registered=true;say('Устройство зарегистрировано. Можно отправить тест.')}
+   else {
+    if(read(PUSH_META,null))await disconnectPush();
+    say('Нажмите «Включить уведомления».');
+   }
+  }catch(e){say('Не удалось зарегистрировать устройство: '+e.message)}
+ });
 }
 
-function settings(){modal('Настройки',sel('Ваш профиль','person',{a:'Алексей',d:'Диана'},cfg.person||'a')+`<h3>Семейная синхронизация</h3><p class="muted">NEST v0.3 · Войдите в свой семейный аккаунт.</p><input type="hidden" name="url" value="${esc(cfg.url||'https://hpwdogwajcpoirekmnep.supabase.co')}"><input type="hidden" name="key" value="${esc(cfg.key||'sb_publishable_qtMC2CVMVtwSKCcNj1IeZA_CuLflDeF')}">`+field('Email','email','email',auth?.email||'','autocomplete="username"')+field('Пароль','password','password','','autocomplete="current-password"')+`<p class="muted">${auth?'Вход выполнен: '+esc(auth.email):'Вход не выполнен'}</p><h3>Уведомления · тест</h3><p class="muted" id="push-state" role="status">Проверяем подключение…</p><div class="row"><button type="button" id="push-enable" disabled>Включить уведомления</button><button type="button" id="push-test" disabled>Тест через 10 сек</button></div><p class="muted">Пока только тест доставки. Напоминания по расписанию ещё не включены.</p><div class="row"><button type="button" id="backup">Экспорт</button><button type="button" id="trash">Корзина</button><button type="button" id="logout">Выйти</button></div>`, '<button class="primary" type="submit">Сохранить / войти</button>',async f=>{const v=Object.fromEntries(f),url=v.url.trim().replace(/\/$/,'');if(url&&(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)||!v.key.trim()))throw Error('Нужны URL проекта Supabase и публичный anon key.');if(cfg.url&&url!==cfg.url)throw Error('Смена облачного проекта отключена для защиты данных.');if(url&&!auth&&!v.password)throw Error('Введите email и пароль для первого входа.');let nextCfg={person:v.person,url,key:v.key.trim(),account:cfg.account||auth?.email||''};let newAuth=auth;if(v.password){if(nextCfg.account&&v.email.toLowerCase()!==nextCfg.account.toLowerCase())throw Error('Это устройство связано с другим аккаунтом. Смена аккаунта отключена для защиты семейных данных.');if(!url||!v.email)throw Error('Укажите URL и email.');const r=await fetch(url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:nextCfg.key,'Content-Type':'application/json'},body:JSON.stringify({email:v.email,password:v.password})});const j=await r.json();if(!r.ok)throw Error(j.msg||j.error_description||'Не удалось войти');newAuth={access:j.access_token,refresh:j.refresh_token,email:j.user.email,expires:Date.now()+j.expires_in*1000};nextCfg.account=j.user.email}if(url&&!cfg.url){const n=structuredClone(store);Object.values(n.items).forEach(x=>{n.queue[x.id]={base:0,nonce:uid()}});if(!persist(n))throw Error('Не удалось записать очередь.')}localStorage.setItem(CFG,JSON.stringify(nextCfg));cfg=nextCfg;auth=newAuth;if(auth)localStorage.setItem(AUTH,JSON.stringify(auth));close();render();sync();});setupPushUI();$('#backup').onclick=()=>download(store,'nest-backup-'+dateKey()+'.json');$('#trash').onclick=trash;$('#logout').onclick=()=>{if(syncing){toast('Синхронизация идёт, повторите действие.');return}auth=null;localStorage.removeItem(AUTH);close();render();toast('Вы вышли из облака. Локальные данные сохранены.')}}
+function settings(){modal('Настройки',sel('Ваш профиль','person',{a:'Алексей',d:'Диана'},cfg.person||'a')+`<h3>Семейная синхронизация</h3><p class="muted">NEST v0.3.1 · Войдите в свой семейный аккаунт.</p><input type="hidden" name="url" value="${esc(cfg.url||'https://hpwdogwajcpoirekmnep.supabase.co')}"><input type="hidden" name="key" value="${esc(cfg.key||'sb_publishable_qtMC2CVMVtwSKCcNj1IeZA_CuLflDeF')}">`+field('Email','email','email',auth?.email||'','autocomplete="username"')+field('Пароль','password','password','','autocomplete="current-password"')+`<p class="muted">${auth?'Вход выполнен: '+esc(auth.email):'Вход не выполнен'}</p><h3>Уведомления на устройстве</h3><p class="muted" id="push-state" role="status">Проверяем подключение…</p><div class="row"><button type="button" id="push-enable" disabled>Включить уведомления</button><button type="button" id="push-test" disabled>Тест через 10 сек</button><button type="button" id="push-disable" disabled>Отключить</button></div><p class="muted">Регистрация устройства и тест доставки. Автоматические напоминания пока не включены.</p><div class="row"><button type="button" id="backup">Экспорт</button><button type="button" id="trash">Корзина</button><button type="button" id="logout">Выйти</button></div>`, '<button class="primary" type="submit">Сохранить / войти</button>',async f=>{if(pushBusy)throw Error('Дождитесь завершения настройки уведомлений.');const v=Object.fromEntries(f),url=v.url.trim().replace(/\/$/,'');if(url&&(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)||!v.key.trim()))throw Error('Нужны URL проекта Supabase и публичный anon key.');if(cfg.url&&url!==cfg.url)throw Error('Смена облачного проекта отключена для защиты данных.');if(url&&!auth&&!v.password)throw Error('Введите email и пароль для первого входа.');let nextCfg={person:v.person,url,key:v.key.trim(),account:cfg.account||auth?.email||''};let newAuth=auth;if(v.password){if(nextCfg.account&&v.email.toLowerCase()!==nextCfg.account.toLowerCase())throw Error('Это устройство связано с другим аккаунтом. Смена аккаунта отключена для защиты семейных данных.');if(!url||!v.email)throw Error('Укажите URL и email.');const r=await fetch(url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:nextCfg.key,'Content-Type':'application/json'},body:JSON.stringify({email:v.email,password:v.password})});const j=await r.json();if(!r.ok)throw Error(j.msg||j.error_description||'Не удалось войти');newAuth={access:j.access_token,refresh:j.refresh_token,email:j.user.email,expires:Date.now()+j.expires_in*1000};nextCfg.account=j.user.email}if(url&&!cfg.url){const n=structuredClone(store);Object.values(n.items).forEach(x=>{n.queue[x.id]={base:0,nonce:uid()}});if(!persist(n))throw Error('Не удалось записать очередь.')}localStorage.setItem(CFG,JSON.stringify(nextCfg));cfg=nextCfg;auth=newAuth;if(auth)localStorage.setItem(AUTH,JSON.stringify(auth));close();render();sync();});setupPushUI();$('#backup').onclick=()=>download(store,'nest-backup-'+dateKey()+'.json');$('#trash').onclick=trash;$('#logout').onclick=async()=>{if(syncing||pushBusy){toast('Синхронизация идёт, повторите действие.');return}try{if(auth&&cfg.url){await disconnectPush()}}catch(e){toast('Сначала отключите уведомления: '+e.message);return}auth=null;localStorage.removeItem(AUTH);close();render();toast('Вы вышли из облака. Локальные данные сохранены.')}}
 function trash(){modal('Корзина',Object.values(store.items).filter(x=>x.deleted).map(x=>`<div class="item"><div class="body">${esc(x.title)}</div><button type="button" data-restore="${x.id}">Вернуть</button></div>`).join('')||'<p class="muted">Корзина пуста.</p>','<button type="button" id="backsettings">Назад</button>',()=>{});$('#backsettings').onclick=settings;$('#fields').querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>{if(put({...store.items[b.dataset.restore],deleted:false}))trash()})}
 async function token(){if(!auth)throw Error('Войдите в аккаунт');if(auth.expires>Date.now()+60000)return auth.access;const r=await fetch(cfg.url+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:cfg.key,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:auth.refresh})});if(!r.ok)throw Error('Требуется повторный вход');const j=await r.json();auth={access:j.access_token,refresh:j.refresh_token,email:j.user.email,expires:Date.now()+j.expires_in*1000};localStorage.setItem(AUTH,JSON.stringify(auth));return auth.access}
 async function rpc(name,body={}){const t=await token(),r=await fetch(cfg.url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:cfg.key,Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(j.message||'Ошибка сервера '+r.status)}return r.json()}
