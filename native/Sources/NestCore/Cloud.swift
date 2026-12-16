@@ -1,0 +1,54 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+public enum NestCloudError: LocalizedError {
+    case invalidConfig, unauthorized, invalidResponse, http(Int), duplicateIDs
+    public var errorDescription: String? {
+        switch self {
+        case .invalidConfig: return "Неверный адрес проекта или публичный ключ."
+        case .unauthorized: return "Войдите снова."
+        case .invalidResponse: return "Некорректный ответ сервера."
+        case .http(let code): return "Ошибка сервера (HTTP \(code))."
+        case .duplicateIDs: return "Повторяющиеся ID в ответе сервера."
+        }
+    }
+}
+public struct NestSession: Decodable, Sendable {
+    public let accessToken: String
+    public let expiresIn: Int
+    enum CodingKeys: String, CodingKey { case accessToken = "access_token", expiresIn = "expires_in" }
+}
+public struct NestCloud: Sendable {
+    private let root: URL
+    private let key: String
+    private let session: URLSession
+    public init(project: String, publicKey: String, session: URLSession = .shared) throws {
+        guard let c = URLComponents(string: project), c.scheme == "https", let h = c.host, h.range(of: "^[a-z0-9-]+\\.supabase\\.co$", options: .regularExpression) != nil, c.user == nil, c.password == nil, c.port == nil, c.query == nil, c.fragment == nil, c.path.isEmpty || c.path == "/", let url = c.url, publicKey.hasPrefix("sb_publishable_") else { throw NestCloudError.invalidConfig }
+        root = url; key = publicKey; self.session = session
+    }
+    private func request(path: String, body: [String:String], token: String? = nil) async throws -> Data {
+        guard let url = URL(string: path, relativeTo: root)?.absoluteURL else { throw NestCloudError.invalidConfig }
+        var r = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        r.httpMethod = "POST"; r.setValue(key, forHTTPHeaderField: "apikey"); r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token { r.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        r.httpBody = try JSONEncoder().encode(body)
+        let (data, response) = try await session.data(for: r)
+        guard let http = response as? HTTPURLResponse else { throw NestCloudError.invalidResponse }
+        if http.statusCode == 401 || http.statusCode == 403 { throw NestCloudError.unauthorized }
+        guard (200...299).contains(http.statusCode) else { throw NestCloudError.http(http.statusCode) }
+        return data
+    }
+    public func signIn(email: String, password: String) async throws -> NestSession {
+        let s = try JSONDecoder().decode(NestSession.self, from: await request(path: "/auth/v1/token?grant_type=password", body: ["email":email,"password":password]))
+        guard !s.accessToken.isEmpty, s.expiresIn > 0 else { throw NestCloudError.invalidResponse }
+        return s
+    }
+    public func read(token: String) async throws -> [NestRow] {
+        let rows = try JSONDecoder().decode([NestRow].self, from: await request(path: "/rest/v1/rpc/nest_read", body: [:], token: token))
+        guard rows.allSatisfy({ $0.valid }) else { throw NestCloudError.invalidResponse }
+        guard Set(rows.map(\.id)).count == rows.count else { throw NestCloudError.duplicateIDs }
+        return rows
+    }
+}
