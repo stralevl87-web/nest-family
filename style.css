@@ -22,3 +22,18 @@
 button:disabled{opacity:.48;cursor:default}
 #actions{position:sticky;bottom:0;background:var(--card);padding:6px 0 max(6px,env(safe-area-inset-bottom))}
 @media(max-width:350px){.option-grid{grid-template-columns:1fr}.chip{max-width:95px;overflow:hidden;text-overflow:ellipsis}}
+
+/* NEST v0.7 local presentation preferences */
+:root[data-theme=light]{color-scheme:light;--bg:#f4f5f0;--card:#fff;--text:#202c26;--muted:#69786e;--accent:#416956;--soft:#e1ebe4;--line:#e1e6df;--danger:#a63d38;--shadow:0 3px 20px #233e2510}
+:root[data-theme=dark]{color-scheme:dark;--bg:#151c18;--card:#202a24;--text:#e7eee8;--muted:#a5b4aa;--accent:#629c79;--soft:#303e35;--line:#35443a;--danger:#f59e95;--shadow:none}
+:root[data-theme=light] :is(.primary,.active,.hero,.quick){color:white}
+:root[data-theme=dark] :is(.primary,.active,.hero,.quick){color:#102017}
+:root[data-theme=light] nav button.active{color:var(--accent)}
+:root[data-theme=dark] nav button.active{color:#b4d7bf}
+:root[data-compact=yes] .item{padding:5px 8px;min-height:48px;gap:6px}
+:root[data-compact=yes] .card{margin:5px 0;border-radius:13px}
+:root[data-compact=yes] .item .body button{min-height:32px}
+:root[data-compact=yes] .hero{padding:12px 15px;margin-bottom:10px}
+.done-section>summary{font-weight:650;cursor:pointer;padding:12px 0;min-height:44px;align-content:center}
+.quick-editor-actions{flex-wrap:wrap;margin-top:14px}
+#fields>.row{flex-wrap:wrap}
