@@ -128,6 +128,26 @@ public actor NestLocalWorkspace {
         try await change(selected) { try $0.setCompleted(completed, on: day) }
     }
 
+    /// Foreground review only. A companion request is not permission to
+    /// complete a task from another account or against a stale snapshot.
+    public func confirmCompletion(_ review: NestCompletionReview) async throws -> [NestVisibleRecord] {
+        guard !busy, review.account == identity else { throw NestCloudError.invalidResponse }
+        busy = true
+        defer { busy = false }
+        let rows = try await visible()
+        guard let current = rows.first(where: { $0.id == review.recordID }),
+              review.matches(account: identity, selected: current),
+              review.day == NestCalendar.key(Date())
+        else { throw NestCloudError.invalidResponse }
+        let request = try current.record.setCompleted(review.completed, on: review.day)
+        if let nonce = current.localNonce {
+            try await outbox.stageEdit(request, expectedNonce: nonce)
+        } else {
+            try await outbox.enqueue(request)
+        }
+        return try await visible()
+    }
+
     private func change(_ selected: NestVisibleRecord,
                         build: (NestEditableRecord) throws -> NestWriteRequest) async throws -> [NestVisibleRecord] {
         guard !busy else { throw NestCloudError.invalidResponse }
