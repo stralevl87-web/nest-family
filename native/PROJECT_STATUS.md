@@ -59,3 +59,10 @@ Resume from this file if a development chat is interrupted.
 - Four synthetic tests (23415a4): exact replay after network failure/reopen, conflict preserving remaining queue, malformed response retention, concurrent drain and cancellation.
 - New test results not yet confirmed. Explicit conflict resolution, account recovery, scheduling on network/foreground, lossless editable record projection, HTTP transport integration and UI remain pending. Choose conservative stop-on-conflict behavior for now; no automatic overwrite or discard.
 - Next: verify Core CI and implement explicit conflict resolution with atomic replacement/discard, preserving the local draft and remote revision; confirm server contract from existing SQL. PWA and Supabase unchanged; Diana test remains last.
+
+## Persistent conflict resolution checkpoint
+- Coordinator checkpoint 4fa023e: Core successful, iOS cancelled (run 49869484221).
+- Conflict snapshots now stored atomically with pending queue, validated against exact first operation. Subsequent drain returns persisted conflict without sending. Explicit choice is bound to nonce and exact reviewed raw response; resolution is serialized against network drain.
+- Use remote archives the local payload and raw remote reply; submit reviewed full JSON archives both and creates a new nonce at the reviewed remote revision. Missing remote cannot be implicitly recreated. Both choices retain originals; no automatic merge or overwrite. Legacy queues remain readable.
+- Archive capped at 20 conflicts, fails closed rather than deleting older history; archive export/cleanup UI and account recovery required before production use. Actual server contract search returned no matches; nonce semantics remain unverified.
+- Four new synthetic tests added (beebd7f); new CI unconfirmed. Next: verify tests, add lossless read/write projection and fixture-based edit flow, archive handling and verified mock HTTP contract. No live write, PWA/Supabase change or Diana test.
