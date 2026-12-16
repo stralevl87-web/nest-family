@@ -218,12 +218,30 @@ import Network
 
 @main struct NestApp: App {
     @StateObject private var store = FamilyStore()
+    #if DEBUG
+    private let modernDemo: Bool
+    private let offlineDemo: Bool
+    init() {
+        let args = ProcessInfo.processInfo.arguments
+        let defaults = UserDefaults.standard
+        let key = "nest.debug.modern-demo-enabled"
+        offlineDemo = args.contains("--offline-edit-fixture")
+        if args.contains("--normal-mode") || offlineDemo {
+            defaults.removeObject(forKey: key)
+            UserDefaults(suiteName: WidgetSnapshot.group)?.removeObject(forKey: "nest-demo-widget-summary-v1")
+            WidgetCenter.shared.reloadTimelines(ofKind: "NestDemoToday")
+        } else if args.contains("--modern-ui-fixture") {
+            defaults.set(true, forKey: key)
+        }
+        modernDemo = defaults.bool(forKey: key)
+    }
+    #endif
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--modern-ui-fixture") {
+            if modernDemo {
                 ModernDashboardFixture()
-            } else if ProcessInfo.processInfo.arguments.contains("--offline-edit-fixture") {
+            } else if offlineDemo {
                 OfflineEditFixture()
             } else {
                 HomeView(store: store)
