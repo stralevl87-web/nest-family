@@ -145,3 +145,8 @@ Resume from this file if a development chat is interrupted.
 - Added count-only companion packet and channel-bound receiver (48e6c2c). Sequence rejects duplicate/reordered packets, newer clear packet prevents old summary restoration, expired summaries hidden, foreign channel refused. No credentials, task titles or IDs in packet. Trusted pairing and persistent receiver lifecycle still required; this is not yet a WatchConnectivity connection.
 - Standalone watch fixture now publishes synthetic counts to its isolated app group and reloads WidgetKit complication timelines. Circular, rectangular, inline complications with expiry (79cc932, 1bcf463); isolated app group entitlements and embedded watch extension XcodeGen spec (a6e78ce, 0cafa98, 40e4e61). Not embedded in iPhone production target.
 - Two new portable tests (6ea4e7f). Latest Core and Apple SDK builds not verified. Next priority: stop creating new components until latest CI results and actual iOS/watchOS build status established; configure companion pairing/transport in separate fixture, then interactive widget action with explicit authenticated review. Existing PWA and Supabase unchanged; Diana acceptance last.
+
+## CI stabilization
+- Core at 2549b47: 63 tests, zero failures (run 49884225461, job 153731153794, verified logs).
+- 5c8a719 changes CI to cancel-in-progress: false, excludes status/README-only commits and adds unsigned watchOS build and embedded complication verification. Pending runs can still be replaced. New run 49886777129 pending at observation. No verified Apple build yet.
+- Stop source changes until Apple compilation results are available. Production PWA/Supabase untouched; Diana acceptance last.
