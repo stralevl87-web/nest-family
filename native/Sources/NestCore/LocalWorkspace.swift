@@ -37,18 +37,21 @@ public struct NestAccountIdentity: Equatable, Sendable {
 
 /// One local workspace per active authenticated identity. The app must release
 /// it on logout and discard late UI results using its session generation guard.
-/// No credentials or network requests are stored or made here.
+/// No credentials or concrete network endpoint are stored here. Sync uses an injected transport.
 public actor NestLocalWorkspace {
     private let identity: NestAccountIdentity
     private let snapshots: NestEditableSnapshotFile
     private let outbox: NestOutboxFile
     private var busy = false
+    private let coordinator: NestSyncCoordinator?
 
-    public init(root: URL, identity: NestAccountIdentity) {
+    public init(root: URL, identity: NestAccountIdentity, transport: (any NestWriteTransport)? = nil) {
         self.identity = identity
         let directory = identity.directory(in: root)
         snapshots = NestEditableSnapshotFile(directory: directory, scope: identity.userID)
-        outbox = NestOutboxFile(directory: directory, scope: identity.userID)
+        let queue = NestOutboxFile(directory: directory, scope: identity.userID)
+        outbox = queue
+        coordinator = transport.map { NestSyncCoordinator(outbox: queue, transport: $0) }
     }
 
     private func visible() async throws -> [NestVisibleRecord] {
@@ -94,6 +97,50 @@ public actor NestLocalWorkspace {
         } else {
             try await outbox.enqueue(request)
         }
+        return try await visible()
+    }
+
+    /// One bounded pass; caller must refresh from the server and schedule
+    /// another pass for newly promoted drafts. No automatic retry loop.
+    public func synchronize() async throws -> NestDrainResult {
+        guard !busy, let coordinator else { throw NestCloudError.invalidResponse }
+        busy = true
+        defer { busy = false }
+        return try await coordinator.drain()
+    }
+
+    public func currentConflict() async throws -> NestStoredConflict? {
+        guard !busy else { throw NestCloudError.invalidResponse }
+        busy = true
+        defer { busy = false }
+        return try await outbox.load().conflict
+    }
+
+    public func resolveConflict(nonce: UUID, reviewedResponse: Data,
+                                choice: NestConflictChoice) async throws -> [NestVisibleRecord] {
+        guard !busy, let coordinator else { throw NestCloudError.invalidResponse }
+        busy = true
+        defer { busy = false }
+        guard let conflict = try await outbox.load().conflict,
+              conflict.operation.nonce == nonce, conflict.rawResponse == reviewedResponse
+        else { throw NestCloudError.invalidResponse }
+        // Before discarding a pending local overlay, require a durably saved
+        // server read at least as new as the reviewed conflict. Never reveal
+        // an old cached version as if it were the selected cloud version.
+        if case .useRemote = choice {
+            guard let snapshot = try await snapshots.load(),
+                  snapshot.isFresh() else { throw NestCloudError.invalidResponse }
+            let record = try snapshot.records(scope: identity.userID)
+                .first(where: { $0.row.id == conflict.operation.id })
+            let revision = try conflict.revision
+            if revision == 0 {
+                guard record == nil else { throw NestCloudError.invalidResponse }
+            } else {
+                guard let record, record.row.rev == revision else { throw NestCloudError.invalidResponse }
+            }
+            try await outbox.confirmSavedRead(from: snapshots)
+        }
+        try await coordinator.resolveConflict(nonce: nonce, reviewedResponse: reviewedResponse, choice: choice)
         return try await visible()
     }
 }
