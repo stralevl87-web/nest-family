@@ -15,6 +15,7 @@ struct ModernDashboardFixture: View {
     @State private var busy = false
     @State private var error: String?
     @State private var editing: NestVisibleRecord?
+    @State private var creating = false
     @State private var appearance = 0
     @State private var ready = false
 
@@ -51,10 +52,22 @@ struct ModernDashboardFixture: View {
         .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
         .task { await load() }
         .sheet(item: $editing) { record in
-            FixtureTaskEditor(record: record) { title, notes in
-                try await save(record, title: title, notes: notes)
+            ExpandedFixtureEditor(record: record, defaultOwner: owner, defaultDate: day) { type, fields in
+                try await save(record, type: type, fields: fields)
             }
         }
+        .sheet(isPresented: $creating) {
+            ExpandedFixtureEditor(record: nil, defaultOwner: owner, defaultDate: tab == 2 ? "" : day) { type, fields in
+                try await save(nil, type: type, fields: fields)
+            }
+        }
+    }
+
+    private var addButton: some View {
+        Button { creating = true } label: {
+            Image(systemName: "plus").font(.headline).frame(minWidth: 44, minHeight: 44)
+        }.accessibilityLabel("Добавить задачу или событие")
+            .disabled(!ready || busy)
     }
 
     private var familyFilter: some View {
@@ -97,6 +110,7 @@ struct ModernDashboardFixture: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Сегодня") { selectedDate = Date() }
             }
+            ToolbarItem(placement: .topBarTrailing) { addButton }
         }
     }
 
@@ -184,6 +198,7 @@ struct ModernDashboardFixture: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Календарь")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { addButton } }
     }
 
     private var backlog: some View {
@@ -201,6 +216,7 @@ struct ModernDashboardFixture: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Без срока")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { addButton } }
     }
 
     private var settings: some View {
@@ -317,11 +333,12 @@ struct ModernDashboardFixture: View {
         } catch { self.error = error.localizedDescription }
     }
 
-    private func save(_ record: NestVisibleRecord, title: String, notes: String) async throws {
+    private func save(_ record: NestVisibleRecord?, type: String, fields: NestTaskFields) async throws {
         guard !busy, let workspace else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
-        rows = try await workspace.saveEdit(of: record, title: title, notes: notes)
+        if let record { rows = try await workspace.saveFields(of: record, fields: fields) }
+        else { rows = try await workspace.createTask(type: type, fields: fields) }
     }
 
     private func toggle(_ record: NestVisibleRecord, completed: Bool, on selectedDay: String) async {
@@ -358,58 +375,4 @@ struct ModernDashboardFixture: View {
     }
 }
 
-@MainActor
-private struct FixtureTaskEditor: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var title: String
-    @State private var notes: String
-    @State private var saving = false
-    @State private var warning: String?
-    @State private var discard = false
-    let record: NestVisibleRecord
-    let save: (String, String) async throws -> Void
-
-    init(record: NestVisibleRecord, save: @escaping (String, String) async throws -> Void) {
-        self.record = record
-        self.save = save
-        _title = State(initialValue: record.record.row.data.title)
-        _notes = State(initialValue: record.record.row.data.notes ?? "")
-    }
-    private var changed: Bool {
-        title != record.record.row.data.title || notes != (record.record.row.data.notes ?? "")
-    }
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Основное") {
-                    TextField("Название", text: $title)
-                    TextField("Заметки", text: $notes, axis: .vertical).lineLimit(3...8)
-                }.disabled(saving)
-                if let warning { Text(warning).foregroundStyle(.red) }
-                Section { Text("Сохранение локально · демо").font(.footnote).foregroundStyle(.secondary) }
-            }
-            .navigationTitle("Редактирование")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть") { if changed { discard = true } else { dismiss() } }.disabled(saving)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить") {
-                        Task {
-                            saving = true
-                            defer { saving = false }
-                            do { try await save(title, notes); dismiss() }
-                            catch { warning = error.localizedDescription }
-                        }
-                    }.disabled(saving || !changed || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .confirmationDialog("Закрыть без сохранения?", isPresented: $discard, titleVisibility: .visible) {
-                Button("Не сохранять", role: .destructive) { dismiss() }
-                Button("Продолжить редактирование", role: .cancel) {}
-            }
-        }.interactiveDismissDisabled(changed || saving)
-    }
-}
 #endif
