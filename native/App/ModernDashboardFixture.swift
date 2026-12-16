@@ -16,6 +16,7 @@ struct ModernDashboardFixture: View {
     @State private var error: String?
     @State private var editing: NestVisibleRecord?
     @State private var creating = false
+    @State private var extrasRecord: NestVisibleRecord?
     @State private var appearance = 0
     @State private var ready = false
 
@@ -45,6 +46,9 @@ struct ModernDashboardFixture: View {
                 .tabItem { Label("Календарь", systemImage: "calendar") }.tag(1)
             NavigationStack { backlog }
                 .tabItem { Label("Без срока", systemImage: "tray") }.tag(2)
+            NavigationStack {
+                FixtureListsView(rows: rows, busy: busy || !ready, create: createList, update: updateList)
+            }.tabItem { Label("Списки", systemImage: "list.bullet") }.tag(4)
             NavigationStack { settings }
                 .tabItem { Label("Настройки", systemImage: "gearshape") }.tag(3)
         }
@@ -54,6 +58,11 @@ struct ModernDashboardFixture: View {
         .sheet(item: $editing) { record in
             ExpandedFixtureEditor(record: record, defaultOwner: owner, defaultDate: day) { type, fields in
                 try await save(record, type: type, fields: fields)
+            }
+        }
+        .sheet(item: $extrasRecord) { record in
+            FixtureExtrasEditor(record: record) { extras in
+                try await saveExtras(record, extras: extras)
             }
         }
         .sheet(isPresented: $creating) {
@@ -285,6 +294,13 @@ struct ModernDashboardFixture: View {
             .disabled(blocked)
             .accessibilityHint("Открыть редактор")
         }
+        .contextMenu {
+            if !blocked {
+                Button { extrasRecord = record } label: {
+                    Label("Напоминания и подзадачи", systemImage: "bell")
+                }
+            }
+        }
         .padding(10)
         .frame(minHeight: 56)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 15))
@@ -339,6 +355,27 @@ struct ModernDashboardFixture: View {
         defer { busy = false }
         if let record { rows = try await workspace.saveFields(of: record, fields: fields) }
         else { rows = try await workspace.createTask(type: type, fields: fields) }
+    }
+
+    private func createList(_ title: String, _ parent: String?) async throws {
+        guard !busy, let workspace else { throw NestCloudError.invalidResponse }
+        busy = true
+        defer { busy = false }
+        rows = try await workspace.createList(title: title, parent: parent)
+    }
+
+    private func updateList(_ record: NestVisibleRecord, _ title: String?, _ done: Bool?) async throws {
+        guard !busy, let workspace else { throw NestCloudError.invalidResponse }
+        busy = true
+        defer { busy = false }
+        rows = try await workspace.saveList(of: record, title: title, done: done)
+    }
+
+    private func saveExtras(_ record: NestVisibleRecord, extras: NestTaskExtras) async throws {
+        guard !busy, let workspace else { throw NestCloudError.invalidResponse }
+        busy = true
+        defer { busy = false }
+        rows = try await workspace.saveExtras(of: record, extras: extras)
     }
 
     private func toggle(_ record: NestVisibleRecord, completed: Bool, on selectedDay: String) async {
