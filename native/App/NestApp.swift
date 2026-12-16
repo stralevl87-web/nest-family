@@ -218,7 +218,19 @@ import Network
 
 @main struct NestApp: App {
     @StateObject private var store = FamilyStore()
-    var body: some Scene { WindowGroup { HomeView(store: store) } }
+    var body: some Scene {
+        WindowGroup {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--offline-edit-fixture") {
+                OfflineEditFixture()
+            } else {
+                HomeView(store: store)
+            }
+            #else
+            HomeView(store: store)
+            #endif
+        }
+    }
 }
 struct HomeView: View {
     @ObservedObject var store: FamilyStore
