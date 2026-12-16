@@ -17,7 +17,7 @@ struct ModernDashboardFixture: View {
     @State private var editing: NestVisibleRecord?
     @State private var creating = false
     @State private var extrasRecord: NestVisibleRecord?
-    @State private var appearance = 0
+    @AppStorage("nest.modern.fixture.appearance") private var appearance = 0
     @State private var ready = false
 
     private let accent = Color(red: 0.24, green: 0.43, blue: 0.36)
@@ -80,12 +80,31 @@ struct ModernDashboardFixture: View {
     }
 
     private var familyFilter: some View {
-        Picker("Чьи дела", selection: $owner) {
+        HStack(spacing: 4) {
             ForEach(owners, id: \.self) { key in
-                Text(names[key] ?? key).tag(key)
+                Button {
+                    owner = key
+                } label: {
+                    Text(names[key] ?? key)
+                        .font(.subheadline.weight(owner == key ? .semibold : .regular))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(owner == key ? Color.primary : Color.primary.opacity(0.78))
+                        .background {
+                            if owner == key {
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(owner == key ? .isSelected : [])
             }
         }
-        .pickerStyle(.segmented)
+        .padding(4)
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Чьи дела")
     }
 
@@ -106,15 +125,16 @@ struct ModernDashboardFixture: View {
     private var today: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                notice
                 dateStrip
                 familyFilter
                 summary
                 if ready { dayContent }
+                notice
             }.padding(16)
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Мой день")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Сегодня") { selectedDate = Date() }
@@ -132,6 +152,8 @@ struct ModernDashboardFixture: View {
             Text(selectedDate.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "ru"))))
                 .font(.headline)
                 .multilineTextAlignment(.center)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             Button { moveDay(1) } label: {
@@ -207,6 +229,7 @@ struct ModernDashboardFixture: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Календарь")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { addButton } }
     }
 
@@ -225,6 +248,7 @@ struct ModernDashboardFixture: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Без срока")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { addButton } }
     }
 
@@ -279,10 +303,10 @@ struct ModernDashboardFixture: View {
                         Text(item.title).font(.body.weight(.medium))
                             .foregroundStyle(.primary).strikethrough(completed && item.type == "task")
                         Text([item.time, names[item.group]].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(Color.primary.opacity(0.78))
                         if record.status != .cloudCopy {
                             Label(statusLabel(record.status), systemImage: record.status == .reviewNeeded ? "exclamationmark.triangle" : "internaldrive")
-                                .font(.caption2).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(Color.primary.opacity(0.78))
                         }
                     }
                     Spacer(minLength: 0)
