@@ -15,7 +15,13 @@ struct SummaryProvider: TimelineProvider {
     }
     func getSnapshot(in context: Context, completion: @escaping (SummaryEntry) -> Void) { completion(entry()) }
     func getTimeline(in context: Context, completion: @escaping (Timeline<SummaryEntry>) -> Void) {
-        completion(Timeline(entries: [entry()], policy: .after(Date().addingTimeInterval(900))))
+        let current = entry()
+        let refresh = current.date.addingTimeInterval(900)
+        var entries = [current]
+        if let snapshot = current.snapshot, snapshot.isCurrent(now: current.date) {
+            entries.append(SummaryEntry(date: snapshot.expiry(), snapshot: nil))
+        }
+        completion(Timeline(entries: entries, policy: .after(refresh)))
     }
 }
 struct SummaryView: View {
@@ -24,6 +30,13 @@ struct SummaryView: View {
     private var fresh: Bool { entry.snapshot?.isCurrent(now: entry.date) == true }
     private var remaining: Int { entry.snapshot?.counts["all"] ?? 0 }
     private var total: Int { entry.snapshot?.totals["all"] ?? 0 }
+    private func ownerLine(_ name: String, key: String) -> some View {
+        HStack {
+            Text(name).font(.caption).lineLimit(1)
+            Spacer(minLength: 2)
+            Text("\(entry.snapshot?.counts[key] ?? 0)").font(.subheadline.weight(.semibold)).monospacedDigit()
+        }.accessibilityElement(children: .combine)
+    }
     var body: some View {
         Group {
             if family == .accessoryCircular {
@@ -33,6 +46,21 @@ struct SummaryView: View {
                 VStack(alignment: .leading) {
                     Text("NEST · Сегодня").font(.headline)
                     Text(fresh ? "Осталось: \(remaining)" : "Откройте NEST")
+                }
+            } else if family == .systemMedium && fresh {
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("NEST.").font(.headline)
+                        Text("\(remaining)").font(.system(size: 40, weight: .semibold, design: .rounded))
+                        Text("задач осталось").font(.caption)
+                        ProgressView(value: Double(total-remaining), total: Double(max(1,total)))
+                    }
+                    Divider()
+                    VStack(alignment: .leading, spacing: 8) {
+                        ownerLine("Алексей", key: "a")
+                        ownerLine("Диана", key: "d")
+                        ownerLine("Общие", key: "g")
+                    }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
