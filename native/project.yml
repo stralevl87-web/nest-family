@@ -15,7 +15,7 @@ targets:
   NEST:
     type: application
     platform: iOS
-    sources: [App]
+    sources: [App, SharedDemo]
     info:
       path: App/GeneratedInfo.plist
       properties:
@@ -37,7 +37,7 @@ targets:
   NestWidgets:
     type: app-extension
     platform: iOS
-    sources: [Widgets]
+    sources: [Widgets, SharedDemo]
     info:
       path: Widgets/Info.plist
       properties:
