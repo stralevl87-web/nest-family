@@ -81,6 +81,15 @@ public actor NestLocalWorkspace {
     /// Save only against the exact record the editor opened. Stale views,
     /// conflict rows and unconfirmed receipts require reload/review first.
     public func saveEdit(of selected: NestVisibleRecord, title: String, notes: String) async throws -> [NestVisibleRecord] {
+        try await change(selected) { try $0.edit(title: title, notes: notes) }
+    }
+
+    public func saveCompletion(of selected: NestVisibleRecord, completed: Bool, day: String) async throws -> [NestVisibleRecord] {
+        try await change(selected) { try $0.setCompleted(completed, on: day) }
+    }
+
+    private func change(_ selected: NestVisibleRecord,
+                        build: (NestEditableRecord) throws -> NestWriteRequest) async throws -> [NestVisibleRecord] {
         guard !busy else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
@@ -91,7 +100,7 @@ public actor NestLocalWorkspace {
               current.record.row.rev == selected.record.row.rev,
               current.record.payload == selected.record.payload
         else { throw NestCloudError.invalidResponse }
-        let request = try current.record.edit(title: title, notes: notes)
+        let request = try build(current.record)
         if let nonce = current.localNonce {
             try await outbox.stageEdit(request, expectedNonce: nonce)
         } else {
