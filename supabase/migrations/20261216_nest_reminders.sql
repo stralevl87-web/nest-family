@@ -123,3 +123,104 @@ begin
 end $$;
 commit;
 select 'NEST reminder migration OK' as result;
+
+-- NEST v0.5: optional family task notifications (separate from reminders).
+begin;
+alter table public.nest_push_devices add column if not exists task_alerts boolean not null default false;
+create table if not exists public.nest_task_alerts (
+ id uuid primary key default gen_random_uuid(),
+ family_id uuid not null references public.nest_families(id) on delete cascade,
+ item_id uuid not null,
+ actor_id uuid not null,
+ kind text not null check(kind in ('assigned','completed')),
+ target_person text,
+ completion_day text,
+ created_at timestamptz not null default now()
+);
+alter table public.nest_task_alerts enable row level security;
+revoke all on public.nest_task_alerts from public,anon,authenticated;
+create index if not exists nest_task_alerts_recent_idx on public.nest_task_alerts(created_at);
+
+create or replace function public.nest_push_task_alerts(p_endpoint text,p_enabled boolean default null)
+returns boolean language plpgsql security definer set search_path='' as $$
+declare enabled boolean;
+begin
+ if auth.uid() is null then raise exception 'Sign in first' using errcode='42501'; end if;
+ if p_enabled is not null then
+  update public.nest_push_devices d set task_alerts=p_enabled
+   where d.user_id=auth.uid() and d.endpoint=p_endpoint;
+ end if;
+ select d.task_alerts into enabled from public.nest_push_devices d
+ where d.user_id=auth.uid() and d.endpoint=p_endpoint;
+ if enabled is null then raise exception 'Device not registered'; end if;
+ return enabled;
+end; $$;
+
+create or replace function public.nest_emit_task_alert()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare actor uuid:=auth.uid(); previous jsonb:='{}'::jsonb; dest text; was_dates jsonb; now_dates jsonb; completed text;
+begin
+ if actor is null or not exists(select 1 from public.nest_members m where m.user_id=actor and m.family_id=new.family_id) then return new; end if;
+ if new.data->>'type' is distinct from 'task' or new.data->>'deleted'='true' then return new; end if;
+ if tg_op='UPDATE' then previous:=old.data; end if;
+ if previous->>'deleted'='true' then return new; end if;
+ dest:=new.data->>'owner';
+ if dest in ('a','d') and dest is distinct from previous->>'owner' and coalesce(new.data->>'done','false')<>'true' then
+  insert into public.nest_task_alerts(family_id,item_id,actor_id,kind,target_person)
+  values(new.family_id,new.id,actor,'assigned',dest);
+ end if;
+ -- A completed imported task or a restored task must not notify.
+ if tg_op='UPDATE' then
+  if new.data->>'done'='true' and coalesce(previous->>'done','false')<>'true' then
+   insert into public.nest_task_alerts(family_id,item_id,actor_id,kind)
+   values(new.family_id,new.id,actor,'completed');
+  end if;
+  was_dates:=case when jsonb_typeof(previous->'completedDates')='array' then previous->'completedDates' else '[]'::jsonb end;
+  now_dates:=case when jsonb_typeof(new.data->'completedDates')='array' then new.data->'completedDates' else '[]'::jsonb end;
+  -- Coalesce multiple offline completions into one alert for this edit.
+  select max(v) into completed from jsonb_array_elements_text(now_dates) as n(v)
+  where v ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' and not(was_dates ? v);
+  if completed is not null then
+   insert into public.nest_task_alerts(family_id,item_id,actor_id,kind,completion_day)
+   values(new.family_id,new.id,actor,'completed',completed);
+  end if;
+ end if;
+ return new;
+end; $$;
+drop trigger if exists nest_task_alert_trigger on public.nest_items;
+create trigger nest_task_alert_trigger after insert or update of data on public.nest_items
+for each row execute function public.nest_emit_task_alert();
+
+create or replace function public.nest_claim_task_alerts()
+returns table(log_id uuid,subscription jsonb,item_title text,kind text)
+language sql security definer set search_path='' as $$
+ with candidates as (
+  select d.id as device_id,i.id as item_id,(a.created_at at time zone 'UTC')::date as occurrence,
+    'alert:'||a.id::text as slot,a.created_at as due_at,d.subscription,i.data->>'title' as item_title,a.kind
+  from public.nest_task_alerts a
+  join public.nest_items i on i.family_id=a.family_id and i.id=a.item_id
+  join public.nest_members m on m.family_id=a.family_id and m.user_id<>a.actor_id
+  join public.nest_push_devices d on d.user_id=m.user_id and d.task_alerts
+  where a.created_at>now()-interval '10 minutes' and coalesce(i.data->>'deleted','false')<>'true'
+   and ( (a.kind='assigned' and d.person=a.target_person and i.data->>'owner'=a.target_person and coalesce(i.data->>'done','false')<>'true')
+    or (a.kind='completed' and ((a.completion_day is null and i.data->>'done'='true') or
+     (a.completion_day is not null and coalesce(i.data->'completedDates','[]'::jsonb) ? a.completion_day))) )
+   and not exists(select 1 from public.nest_reminder_log l where l.device_id=d.id and l.item_id=i.id
+      and l.occurrence=(a.created_at at time zone 'UTC')::date and l.slot='alert:'||a.id::text and l.due_at=a.created_at)
+  order by a.created_at,d.id limit 50
+ ), claimed as (
+  insert into public.nest_reminder_log(device_id,item_id,occurrence,slot,due_at)
+  select c.device_id,c.item_id,c.occurrence,c.slot,c.due_at from candidates c
+  on conflict(device_id,item_id,occurrence,slot,due_at) do nothing
+  returning id,device_id,item_id,occurrence,slot,due_at
+ )
+ select l.id,c.subscription,c.item_title,c.kind from claimed l join candidates c
+ using(device_id,item_id,occurrence,slot,due_at);
+$$;
+revoke all on function public.nest_emit_task_alert() from public,anon,authenticated;
+revoke all on function public.nest_push_task_alerts(text,boolean) from public,anon,authenticated;
+revoke all on function public.nest_claim_task_alerts() from public,anon,authenticated;
+grant execute on function public.nest_push_task_alerts(text,boolean) to authenticated;
+grant execute on function public.nest_claim_task_alerts() to service_role;
+commit;
+select 'NEST v0.5 migration OK' as result;
