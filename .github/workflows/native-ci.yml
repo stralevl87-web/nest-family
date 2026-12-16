@@ -1,0 +1,47 @@
+name: NEST native CI
+on:
+  push:
+    branches: ['native/**']
+    paths: ['native/**', '.github/workflows/native-ci.yml']
+  pull_request:
+    paths: ['native/**', '.github/workflows/native-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Portable core tests
+        working-directory: native
+        run: swift test
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Test core on macOS
+        working-directory: native
+        run: swift test
+      - name: Generate Xcode project
+        working-directory: native
+        run: xcodegen generate
+      - name: Compile unsigned iOS app and widget
+        working-directory: native
+        run: |
+          set -o pipefail
+          xcodebuild -project NEST.xcodeproj -scheme NEST -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/nest-build" CODE_SIGNING_ALLOWED=NO build
+      - name: Verify embedded widget
+        run: |
+          test -d "$RUNNER_TEMP/nest-build/Build/Products/Debug-iphonesimulator/NEST.app/PlugIns/NestWidgets.appex"
