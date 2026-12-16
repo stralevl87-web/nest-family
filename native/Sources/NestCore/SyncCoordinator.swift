@@ -33,6 +33,10 @@ public actor NestSyncCoordinator {
         // Drain only the initial snapshot: newly enqueued work is handled
         // by the next trigger, preventing an unbounded synchronization run.
         let initial = try await outbox.load()
+        if let conflict = initial.conflict {
+            return .conflict(accepted: 0, operation: conflict.operation,
+                             revision: try conflict.revision, rawResponse: conflict.rawResponse)
+        }
         for operation in initial.pending {
             try Task.checkCancellation()
             let request = try operation.request()
@@ -46,10 +50,20 @@ public actor NestSyncCoordinator {
                 }
                 accepted += 1
             case .conflict(let revision, let raw):
+                try await outbox.recordConflict(id: operation.id, nonce: operation.nonce, response: raw)
                 return .conflict(accepted: accepted, operation: operation,
                                  revision: revision, rawResponse: raw)
             }
         }
         return .drained(accepted: accepted)
+    }
+
+    /// No resolution is allowed while a network drain is in flight.
+    public func resolveConflict(nonce: UUID, reviewedResponse: Data,
+                                choice: NestConflictChoice) async throws {
+        guard !running else { throw NestCloudError.invalidResponse }
+        running = true
+        defer { running = false }
+        try await outbox.resolveConflict(nonce: nonce, reviewedResponse: reviewedResponse, choice: choice)
     }
 }
