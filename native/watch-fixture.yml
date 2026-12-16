@@ -22,5 +22,24 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: NEST Demo
         INFOPLIST_KEY_WKApplication: YES
         INFOPLIST_KEY_WKWatchOnly: YES
+        CODE_SIGN_ENTITLEMENTS: WatchFixture/Fixture.entitlements
+    dependencies:
+      - package: NestCore
+      - target: NestWatchFixtureWidgets
+        embed: true
+  NestWatchFixtureWidgets:
+    type: app-extension
+    platform: watchOS
+    sources: [WatchFixtureWidgets]
+    info:
+      path: WatchFixtureWidgets/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.stralevl87.nest.watchfixture.widgets
+        CODE_SIGN_ENTITLEMENTS: WatchFixtureWidgets/Fixture.entitlements
+        SKIP_INSTALL: YES
     dependencies:
       - package: NestCore
