@@ -67,6 +67,10 @@ reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=false;put(item);st
  check(validWriteReply({conflict:false,rev:2},id,1),'valid ACK');check(!validWriteReply({conflict:false,rev:'2'},id,1),'reject string revision');check(!validWriteReply({conflict:true,rev:2,item:{...item,id:id2}},id,1),'reject mismatched conflict id');check(validWriteReply({conflict:true,rev:0,item:null},id,1),'missing server row conflict');
  reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=false;put(item);navigator.onLine=true;rpc=async()=>({conflict:true,rev:2,item:{...item,id:id2}});await sync();check(store.queue[id]&&!store.backup,'bad conflict does not corrupt state');
  reset();const many={};for(let i=0;i<2000;i++){const k='00000000-0000-4000-8000-'+String(i+1000).padStart(12,'0');many[k]={id:k,type:'task',title:'Test '+i,owner:i%2?'a':'d',date:'2026-12-16'}}store.items=many;check(searchMatches('Test','task','a').length===1000,'search 2000 records');check(all('task').length===2000,'all 2000 records retained');
+
+ reset();controls.dialog.open=true;pushBusy=true;let prevented=0;check(requestModalClose({preventDefault(){prevented++},stopPropagation(){prevented++}})&&!controls.dialog.open&&prevented===2,'close works during background push check');pushBusy=false;
+ controls.dialog.open=true;modalBusy=true;check(!requestModalClose()&&controls.dialog.open,'explicit save retains dialog');modalBusy=false;check(requestModalClose()&&!controls.dialog.open,'close after save');
+ controls.dialog.open=true;controls.entries([['title','dirty']]);editorBaseline='old';controls.confirm(false);check(!requestModalClose()&&controls.dialog.open,'dirty task still protected');controls.confirm(true);check(requestModalClose()&&!controls.dialog.open,'confirmed close');
  return count;
  })();
  `)(localStorage,document,window,navigator,crypto,structuredClone,TextEncoder,FormData,confirm,{clear:()=>{map.clear();failStorage=false;confirmAnswer=false},fail:v=>failStorage=v,dialog,entries:v=>formEntries=v,confirm:v=>confirmAnswer=v},{warn:()=>{}});
