@@ -1,5 +1,6 @@
 import SwiftUI
 import NestCore
+import WidgetKit
 
 /// Standalone watchOS prototype. Synthetic titles only; no phone pairing,
 /// credentials, real notifications, or family cloud writes.
@@ -48,6 +49,7 @@ private struct WatchToday: View {
                             // Persist the current day before enabling a new day's toggles.
                             if savedDay != today { savedDone = ""; savedDay = today }
                             savedDone = next.sorted().joined(separator: ",")
+                            publishSummary()
                         } label: {
                             HStack {
                                 Image(systemName: done.contains(task.id) ? "checkmark.circle.fill" : "circle")
@@ -66,7 +68,30 @@ private struct WatchToday: View {
             }.navigationTitle("NEST")
         }
         .onChange(of: phase) { _, value in
-            if value == .active && savedDay != today { savedDone = ""; savedDay = today }
+            if value == .active {
+                if savedDay != today { savedDone = ""; savedDay = today }
+                publishSummary()
+            }
         }
+        .task { publishSummary() }
+    }
+
+    private func publishSummary() {
+        // Only synthetic records. Use the existing count-only snapshot format.
+        let now = Date()
+        let day = NestCalendar.key(now)
+        let objects: [[String: Any]] = tasks.enumerated().map { index, task in
+            let id = String(format: "00000000-0000-4000-8000-%012d", index + 701)
+            return ["id": id, "rev": 1, "data": ["id": id, "type": "task",
+                "title": task.title, "owner": task.owner, "date": day,
+                "done": done.contains(task.id)]]
+        }
+        guard let raw = try? JSONSerialization.data(withJSONObject: objects),
+              let rows = try? JSONDecoder().decode([NestRow].self, from: raw),
+              let data = try? JSONEncoder().encode(WidgetSnapshot.make(rows: rows, now: now)),
+              let defaults = UserDefaults(suiteName: "group.com.stralevl87.nest.watchfixture")
+        else { return }
+        defaults.set(data, forKey: "watch-fixture-summary-v1")
+        WidgetCenter.shared.reloadTimelines(ofKind: "NestWatchFixtureToday")
     }
 }
