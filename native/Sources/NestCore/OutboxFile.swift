@@ -78,4 +78,15 @@ public actor NestOutboxFile {
         try queue.resolveConflict(nonce: nonce, reviewedResponse: reviewedResponse, choice: choice)
         try save(queue)
     }
+
+    /// Only a previously persisted snapshot can release acknowledged receipts.
+    /// Keep receipts if saving or loading the cloud snapshot fails.
+    public func confirmSavedRead(from snapshotFile: NestEditableSnapshotFile) async throws {
+        guard let snapshot = try await snapshotFile.load() else {
+            throw NestCloudError.invalidResponse
+        }
+        var queue = try load()
+        try queue.confirmRead(snapshot)
+        try save(queue)
+    }
 }
