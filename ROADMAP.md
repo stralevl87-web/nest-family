@@ -19,3 +19,11 @@
 - Комплексный регрессионный аудит; приёмка двух пользователей.
 - Документация, экспорт и восстановление, сценарий отката.
 - После каждого крупного этапа актуализировать PROJECT_STATUS.md, ROADMAP.md, CHANGELOG.md и TESTING.md.
+
+## v1.1 — NEST for iPhone
+- Native SwiftUI companion, Home Screen/Lock Screen widgets, quick actions and Siri; existing Supabase and PWA retained.
+- Native signing and device acceptance; see [APPLE_INTEGRATION.md](APPLE_INTEGRATION.md).
+
+## v1.2 — NEST for Apple Watch
+- watchOS companion, Smart Stack, watch-face complications and quick completion; same family data.
+- Test device pairing, offline/reconnect, privacy and WidgetKit refresh behavior; see [APPLE_INTEGRATION.md](APPLE_INTEGRATION.md).
