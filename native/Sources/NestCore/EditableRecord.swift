@@ -74,24 +74,26 @@ enum NestRawJSON {
 public struct NestEditableRecord: Sendable {
     public let row: NestRow
     public let payload: Data
+    public let baseRevision: Int
 
     public init(id: String, revision: Int, payload: Data) throws {
         let request = try NestWriteRequest(id: id, base: revision, payload: payload)
         _ = try NestRawJSON.members(payload)
-        guard revision > 0 else { throw NestCloudError.invalidResponse }
+        guard revision >= 0 else { throw NestCloudError.invalidResponse }
         let envelope = Data("{\"id\":".utf8) + (try JSONEncoder().encode(id))
-            + Data(",\"rev\":\(revision),\"data\":".utf8) + request.originalPayload + Data([125])
+            + Data(",\"rev\":\(max(1, revision)),\"data\":".utf8) + request.originalPayload + Data([125])
         let row = try JSONDecoder().decode(NestRow.self, from: envelope)
         guard row.valid else { throw NestCloudError.invalidResponse }
         self.row = row
         self.payload = payload
+        self.baseRevision = revision
     }
 
     public static func decodeRead(_ data: Data) throws -> [Self] {
         guard data.count <= 20 * 1024 * 1024 else { throw NestCloudError.invalidResponse }
         let decoded = try JSONDecoder().decode([NestRow].self, from: data)
         let parts = try NestRawJSON.parts(data, open: 91, close: 93, separator: 44)
-        guard parts.count == decoded.count,
+        guard decoded.allSatisfy({ $0.valid }), parts.count == decoded.count,
               Set(decoded.map(\.id)).count == decoded.count else { throw NestCloudError.invalidResponse }
         return try zip(decoded, parts).map { row, raw in
             let members = try NestRawJSON.members(raw)
@@ -111,7 +113,7 @@ public struct NestEditableRecord: Sendable {
             "title": try JSONEncoder().encode(title),
             "notes": try JSONEncoder().encode(notes)
         ])
-        return try NestWriteRequest(id: row.id, base: row.rev, payload: updated)
+        return try NestWriteRequest(id: row.id, base: baseRevision, payload: updated)
     }
 
     public func setCompleted(_ completed: Bool, on day: String) throws -> NestWriteRequest {
@@ -128,7 +130,7 @@ public struct NestEditableRecord: Sendable {
         } else {
             fields["done"] = try JSONEncoder().encode(completed)
         }
-        return try NestWriteRequest(id: row.id, base: row.rev,
+        return try NestWriteRequest(id: row.id, base: baseRevision,
             payload: NestRawJSON.replacing(payload, fields: fields))
     }
 }
