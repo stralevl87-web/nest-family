@@ -96,6 +96,30 @@ public actor NestLocalWorkspace {
         return try await visible()
     }
 
+    public func createList(title: String, parent: String? = nil) async throws -> [NestVisibleRecord] {
+        guard !busy else { throw NestCloudError.invalidResponse }
+        busy = true
+        defer { busy = false }
+        let rows = try await visible()
+        if let parent {
+            guard rows.contains(where: { $0.id == parent && $0.record.row.data.type == "list" &&
+                $0.record.row.data.deleted != true && $0.status != .reviewNeeded })
+            else { throw NestCloudError.invalidResponse }
+        }
+        let request = try NestListFields.create(title: title, parent: parent)
+        guard !rows.contains(where: { $0.id == request.id }) else { throw NestCloudError.invalidResponse }
+        try await outbox.enqueue(request)
+        return try await visible()
+    }
+
+    public func saveList(of selected: NestVisibleRecord, title: String? = nil, done: Bool? = nil) async throws -> [NestVisibleRecord] {
+        try await change(selected) { try NestListFields.edit($0, title: title, done: done) }
+    }
+
+    public func saveExtras(of selected: NestVisibleRecord, extras: NestTaskExtras) async throws -> [NestVisibleRecord] {
+        try await change(selected) { try extras.edit($0) }
+    }
+
     public func saveFields(of selected: NestVisibleRecord, fields: NestTaskFields) async throws -> [NestVisibleRecord] {
         try await change(selected) { try fields.edit($0) }
     }
