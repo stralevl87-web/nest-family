@@ -60,4 +60,16 @@ public actor NestOutboxFile {
         try save(queue)
         return true
     }
+
+    func recordConflict(id: String, nonce: UUID, response: Data) throws {
+        var queue = try load()
+        try queue.recordConflict(id: id, nonce: nonce, response: response)
+        try save(queue)
+    }
+
+    func resolveConflict(nonce: UUID, reviewedResponse: Data, choice: NestConflictChoice) throws {
+        var queue = try load()
+        try queue.resolveConflict(nonce: nonce, reviewedResponse: reviewedResponse, choice: choice)
+        try save(queue)
+    }
 }
