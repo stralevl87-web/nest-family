@@ -22,8 +22,8 @@ enum DemoActionStore {
         let fd = Darwin.open(dir.appendingPathComponent("board.lock").path, O_CREAT | O_RDWR, 0o600)
         guard fd >= 0 else { throw NestCloudError.invalidResponse }
         defer { Darwin.close(fd) }
-        guard Darwin.flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw NestCloudError.invalidResponse }
-        defer { _ = Darwin.flock(fd, LOCK_UN) }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw NestCloudError.invalidResponse }
+        defer { _ = flock(fd, LOCK_UN) }
         let today = NestCalendar.key(Date())
         var board: NestDemoActionBoard
         var save = false
