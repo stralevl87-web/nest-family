@@ -30,8 +30,11 @@ public struct NestSession: Codable, Sendable {
 public struct NestStoredSession: Codable, Sendable {
     public let session: NestSession
     public let expiresAt: Date
-    public init(session: NestSession, receivedAt: Date = Date()) {
+    // Optional for compatibility with the preceding Keychain format.
+    public let cacheScope: UUID?
+    public init(session: NestSession, receivedAt: Date = Date(), cacheScope: UUID = UUID()) {
         self.session = session
+        self.cacheScope = cacheScope
         self.expiresAt = receivedAt.addingTimeInterval(Double(session.expiresIn))
     }
     public func needsRefresh(now: Date = Date()) -> Bool {

@@ -119,4 +119,33 @@ final class NestCoreTests: XCTestCase {
         XCTAssertFalse(NestCloud.isRejectedRefresh(status: 401, data: Data(#"{"message":"temporary"}"#.utf8)))
         XCTAssertFalse(NestCloud.isRejectedRefresh(status: 400, data: Data("not JSON".utf8)))
     }
+
+    func testReadSnapshotScopeAgeAndRoundTrip() throws {
+        let scope = UUID()
+        let now = Date(timeIntervalSince1970: 2000000)
+        let r = try row("\"date\":\"2026-12-16\"")
+        let s = NestReadSnapshot(scope: scope, fetchedAt: now, rows: [r])
+        let decoded = try JSONDecoder().decode(NestReadSnapshot.self, from: JSONEncoder().encode(s))
+        XCTAssertTrue(decoded.usable(scope: scope, now: now))
+        XCTAssertFalse(decoded.usable(scope: UUID(), now: now))
+        XCTAssertFalse(decoded.usable(scope: scope, now: now.addingTimeInterval(-1)))
+        XCTAssertTrue(decoded.usable(scope: scope, now: now.addingTimeInterval(NestReadSnapshot.maxAge)))
+        XCTAssertFalse(decoded.usable(scope: scope, now: now.addingTimeInterval(NestReadSnapshot.maxAge + 1)))
+    }
+    func testReadSnapshotDuplicatesAndEmpty() throws {
+        let scope = UUID()
+        let now = Date()
+        let r = try row("\"date\":\"2026-12-16\"")
+        XCTAssertFalse(NestReadSnapshot(scope: scope, fetchedAt: now, rows: [r,r]).usable(scope: scope, now: now))
+        XCTAssertTrue(NestReadSnapshot(scope: scope, fetchedAt: now, rows: []).usable(scope: scope, now: now))
+    }
+    func testSessionScopeSurvivesRotationAndOldFormat() throws {
+        let session = try JSONDecoder().decode(NestSession.self, from: Data(#"{"access_token":"a","refresh_token":"r","expires_in":3600}"#.utf8))
+        let first = NestStoredSession(session: session)
+        let rotated = NestStoredSession(session: session, cacheScope: try XCTUnwrap(first.cacheScope))
+        XCTAssertEqual(first.cacheScope, rotated.cacheScope)
+        XCTAssertNotEqual(first.cacheScope, NestStoredSession(session: session).cacheScope)
+        let old = Data(#"{"session":{"access_token":"a","refresh_token":"r","expires_in":3600},"expiresAt":1234}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(NestStoredSession.self, from: old).cacheScope)
+    }
 }

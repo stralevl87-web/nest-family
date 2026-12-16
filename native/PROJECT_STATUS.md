@@ -38,3 +38,10 @@ Resume from this file if a development chat is interrupted.
 - Explicit refresh rejection clears local credentials and widget; transient or ambiguous errors retain in-memory rows and session. Local logout does not revoke the independent PWA session. If Keychain persistence fails, automatic restore is disabled and UI warns; no disk task cache yet.
 - 13 portable test methods expected; added explicit refresh-error classification tests. App integration, Keychain operations, refresh HTTP contract and device tests not yet verified. The previous foundation run still has iOS queued; no auth workflow run visible before this commit.
 - Next: verify CI; test mock HTTP exchanges and UI lifecycle; then implement protected account-scoped offline cache. Do not merge into main or touch production data.
+
+## Offline read checkpoint — native/v1.1-offline
+- Auth CI run 49865165370: core successful; iOS queued at last check. Separate offline branch preserves auth CI.
+- Adds device-private, protected atomic read cache (20 MiB limit, 7-day cold-restore window), bound to random per-login scope in Keychain, retained across token rotation. Previous Keychain format is readable but has no cache scope until renewal or fresh login. Scope validation prevents reuse by another login even if file removal fails.
+- Displays last sync date/time and stale/offline status. Foreground and network reconnect trigger read refresh; pending refresh while busy is coalesced. Cached reads do not update WidgetKit timestamps or write to cloud.
+- Three additional portable test methods (16 expected total). Actual iOS cache protection, network lifecycle and UI tests remain outstanding; no offline editing or upload queue yet. Cache directory may be purged by iOS; not a backup. PWA and production database untouched.
+- Next: confirm CI, test Apple SDK, mock refresh/read HTTP and cache lifecycle; design write contract and durable outbox without production writes.

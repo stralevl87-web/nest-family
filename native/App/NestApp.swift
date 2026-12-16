@@ -1,6 +1,7 @@
 import SwiftUI
 import WidgetKit
 import NestCore
+import Network
 
 @MainActor final class FamilyStore: ObservableObject {
     @Published private(set) var rows: [NestRow] = []
@@ -8,6 +9,43 @@ import NestCore
     @Published private(set) var signedIn = false
     @Published private(set) var updated: Date?
     @Published var error: String?
+    @Published private(set) var usingCache = false
+    @Published private(set) var cacheWarning: String?
+    @Published private(set) var networkAvailable: Bool?
+    private let readCache = ReadCache()
+    private let monitor = NWPathMonitor()
+    private var retryAfterBusy = false
+    private var foreground = false
+
+    init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            let available = path.status == .satisfied
+            Task { @MainActor [weak self] in self?.networkChanged(available) }
+        }
+        monitor.start(queue: DispatchQueue(label: "nest.network"))
+    }
+    deinit { monitor.cancel() }
+    func setForeground(_ active: Bool) {
+        foreground = active
+        if active && signedIn { requestRefresh() }
+    }
+    private func networkChanged(_ available: Bool) {
+        let previous = networkAvailable
+        networkAvailable = available
+        if available && previous == false && foreground && signedIn { requestRefresh() }
+    }
+    private func requestRefresh() {
+        if busy { retryAfterBusy = true; return }
+        Task { await refresh() }
+    }
+    private func finish(_ g: UUID) {
+        guard generation == g else { return }
+        busy = false
+        if retryAfterBusy {
+            retryAfterBusy = false
+            if foreground && signedIn && networkAvailable != false { requestRefresh() }
+        }
+    }
     private let vault = SessionVault()
     // Only a non-secret opt-in marker lives in defaults. A failed delete must not
     // allow a previously signed-out account to be restored on next launch.
@@ -45,7 +83,7 @@ import NestCore
         guard UserDefaults.standard.bool(forKey: restoreKey) else { return }
         busy = true; error = nil
         let g = generation
-        defer { if generation == g { busy = false } }
+        defer { finish(g) }
         do {
             guard let value = try vault.load() else {
                 UserDefaults.standard.set(false, forKey: restoreKey)
@@ -53,6 +91,7 @@ import NestCore
             }
             let client = try api()
             stored = value; cloud = client; signedIn = true
+            restoreCache(for: value)
             try await loadRows(api: client, generation: g)
             guard generation == g else { return }
             showPersistenceWarning()
@@ -63,10 +102,11 @@ import NestCore
         // Do not leave the old account eligible for automatic restore.
         UserDefaults.standard.set(false, forKey: restoreKey)
         attemptedRestore = true
+        clearLocalCache()
         clearWidget()
         busy = true; error = nil
         let g = generation
-        defer { if generation == g { busy = false } }
+        defer { finish(g) }
         do {
             let client = try api()
             let session = try await client.signIn(email: email.trimmingCharacters(in: .whitespacesAndNewlines), password: password)
@@ -82,7 +122,7 @@ import NestCore
         guard !busy, signedIn, let client = cloud, stored != nil else { return }
         busy = true; error = nil
         let g = generation
-        defer { if generation == g { busy = false } }
+        defer { finish(g) }
         do {
             if persistenceWarning, let value = stored { persist(value) }
             try await loadRows(api: client, generation: g)
@@ -95,7 +135,7 @@ import NestCore
         let next = try await api.refresh(refreshToken: value.session.refreshToken)
         guard generation == g else { throw CancellationError() }
         // Save the rotated token before starting any further network operation.
-        persist(NestStoredSession(session: next))
+        persist(NestStoredSession(session: next, cacheScope: value.cacheScope ?? UUID()))
     }
     private func loadRows(api: NestCloud, generation g: UUID) async throws {
         guard generation == g, let initial = stored else { throw CancellationError() }
@@ -127,13 +167,33 @@ import NestCore
             // Network errors, HTTP 429/5xx, and ambiguous auth errors do not
             // erase credentials or the last successfully downloaded rows.
             error = failure.localizedDescription
+            if updated != nil { usingCache = true }
             if persistenceWarning {
                 error = (error ?? "") + " Сеанс не сохранён на устройстве."
             }
         }
     }
+    private func restoreCache(for value: NestStoredSession) {
+        guard let scope = value.cacheScope else { return }
+        do {
+            guard let snapshot = try readCache.load(scope: scope) else { return }
+            rows = snapshot.rows; updated = snapshot.fetchedAt; usingCache = true
+        } catch {
+            cacheWarning = "Локальная копия недоступна. Требуется загрузка из облака."
+        }
+    }
+    private func clearLocalCache() {
+        cacheWarning = nil
+        do { try readCache.clear() }
+        catch { cacheWarning = "Не удалось удалить локальную копию. Доступ к ней заблокирован для нового сеанса." }
+    }
     private func apply(_ result: [NestRow]) {
-        rows = result; updated = Date()
+        let now = Date()
+        rows = result; updated = now; usingCache = false; cacheWarning = nil
+        if let scope = stored?.cacheScope, !persistenceWarning {
+            do { try readCache.save(NestReadSnapshot(scope: scope, fetchedAt: now, rows: result)) }
+            catch { cacheWarning = "Не удалось сохранить локальную копию. Данные доступны до закрытия приложения." }
+        }
         if let data = try? JSONEncoder().encode(WidgetSnapshot.make(rows: result)) {
             UserDefaults(suiteName: WidgetSnapshot.group)?.set(data, forKey: WidgetSnapshot.storageKey)
             WidgetCenter.shared.reloadAllTimelines()
@@ -148,6 +208,8 @@ import NestCore
         UserDefaults.standard.set(false, forKey: restoreKey)
         busy = false; signedIn = false; stored = nil; cloud = nil
         rows = []; updated = nil; error = nil; persistenceWarning = false
+        usingCache = false; retryAfterBusy = false
+        clearLocalCache()
         clearWidget()
         do { try vault.clear() }
         catch { self.error = "Автовход отключён. Не удалось удалить сохранённый сеанс из Keychain." }
@@ -184,8 +246,8 @@ struct HomeView: View {
             }
         }
         .tint(accent)
-        .task { await store.restore() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active && store.signedIn { Task { await store.refresh() } } }
+        .task { store.setForeground(scenePhase == .active); await store.restore() }
+        .onChange(of: scenePhase) { _, phase in store.setForeground(phase == .active) }
     }
     private var login: some View {
         Form {
@@ -199,6 +261,7 @@ struct HomeView: View {
                 .disabled(store.busy || email.isEmpty || password.isEmpty)
             } header: { Text("Семейный аккаунт") }
             Section { Text("Предварительная нативная версия: только чтение. Вход и редактирование в PWA остаются независимыми.").font(.footnote) }
+            if let warning = store.cacheWarning { Text(warning).font(.footnote).foregroundStyle(.secondary) }
             if let error = store.error {
                 Text(error).foregroundStyle(.red)
                 Button("Повторить восстановление сеанса") { Task { await store.restore(force: true) } }.disabled(store.busy)
@@ -207,6 +270,13 @@ struct HomeView: View {
     }
     private var dashboard: some View {
         List {
+            if store.usingCache || store.networkAvailable == false {
+                Section {
+                    Label(store.networkAvailable == false ? "Нет подключения" : "Локальная копия", systemImage: "wifi.slash")
+                        .foregroundStyle(.secondary)
+                    Text("Изменения из облака могут быть ещё не загружены.").font(.caption)
+                }
+            }
             if store.updated == nil {
                 Section {
                     Text("Данные ещё не загружены").font(.headline)
@@ -240,8 +310,9 @@ struct HomeView: View {
             if !undated.isEmpty { Section("Без срока") { ForEach(undated) { item($0, completed: false) } } }
             }
             Section {
-                if let updated = store.updated { Text("Обновлено: \(updated.formatted(date: .omitted, time: .shortened))").font(.footnote) }
+                if let updated = store.updated { Text("Синхронизация: \(updated.formatted(date: .abbreviated, time: .shortened))").font(.footnote) }
                 if let error = store.error { Text(error).foregroundStyle(.red) }
+                if let warning = store.cacheWarning { Text(warning).font(.footnote).foregroundStyle(.secondary) }
                 Text("Режим чтения · изменения в веб-версии").font(.footnote).foregroundStyle(.secondary)
                 Link("Открыть веб-версию", destination: URL(string: "https://stralevl87-web.github.io/nest-family/")!)
             }
