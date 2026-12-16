@@ -163,3 +163,8 @@ Resume from this file if a development chat is interrupted.
 ## First iPhone simulator runtime checkpoint
 - Local original successful build checkout confirmed acd52b4 by user's subsequent git pull. User installed iOS/watchOS 27.3 runtimes and generated both projects at 9fe9e0e. iPhone 18 Pro simulator launched com.stralevl87.nest with --modern-ui-fixture; screenshot confirms visible synthetic dashboard with family filters, daily progress, events, tasks and five tabs. Device Hub is the user's Xcode 27.3 simulator GUI. Exact rebuilt bundle revision and post-fix warning status not yet reported.
 - Visual review: date/header appears partially obscured; secondary metadata contrast and family filter hit areas need review. Runtime functionality/persistence, watch launch, widget/complication behavior, and actual companion transport not yet confirmed. Next: consolidated synthetic UI smoke test, then watch runtime. No production data or Diana test yet.
+
+## iPhone synthetic UI smoke test passed
+- User explicitly confirmed 10/10 manual checks on iPhone 18 Pro simulator: family filters; task completion and undo; completed section; create task; edit title/date/notes; calendar/date navigation; undated section; list and entry creation; settings/theme switching; relaunch and persistence. This is synthetic UI acceptance, not production sync or real-device acceptance.
+- Visual issues from prior screenshot remain: date/header legibility, secondary text contrast, family filter tap targets. Theme persistence, offline network isolation and reminder delivery not separately verified.
+- Next: launch and test watch fixture, complication display, then address visual issues and implement isolated companion transport. Diana acceptance last.
