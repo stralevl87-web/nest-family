@@ -81,3 +81,11 @@ Resume from this file if a development chat is interrupted.
 - Conflicts freeze and archive latest staged draft as well as sent payload and server reply. Resolution must review the latest local version. Existing archive limit remains; no automatic deletion.
 - DEBUG-only isolated fixture now allows repeated saves and restores latest local draft (cec88b2). Three synthetic tests added (da794e3). New CI pending; Apple SDK and real-device verification remain outstanding. Full payload promotion assumes server preserves submitted content; must verify SQL/nonce semantics and server transformations before enabling actual writes.
 - Next: confirm Core on latest head, build durable lossless read snapshot and pending overlay, verify account recovery and mock HTTP integration. Main app remains read-only; no PWA or Supabase changes; Diana test at final acceptance.
+
+## Unified offline projection checkpoint
+- Repeated edit checkpoint 0073a5c: Core successful, iOS queued at observation (run 49871951493).
+- Added full raw editable snapshot and scoped atomic protected storage (55bce2e). Rejects timestamp/known-row revision regression and wrong scope; freshness separately reported. Existing live read-only cache unchanged.
+- Offline projection overlays newest local draft, identifies newer remote revisions and persisted conflicts as review-needed, retains pending records even if absent from snapshot. This is display-only, not an automatic merge.
+- Accepted writes remain in durable receipts until a persisted validated cloud read reaches their acknowledged revision (b171149, 421ac38). Prevents immediate stale-cache rollback after acknowledgement. Receipts bounded at 200 distinct records, storage fails closed if full. Missing rows do not clear receipts.
+- Three synthetic tests (d44c5f4) cover overlay, acknowledgement/read gap, scope and revision regression. Latest CI not confirmed.
+- Remaining: wire snapshot/receipt reconciliation into mock workspace flow, review missing-row semantics and conflict-choice display, stable authenticated account recovery, confirmed server SQL/nonce behavior, normal editor integration, Apple SDK validation. No PWA/Supabase changes, no real data writes, Diana acceptance remains last.
