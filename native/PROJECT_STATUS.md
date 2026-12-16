@@ -118,3 +118,10 @@ Resume from this file if a development chat is interrupted.
 - Workspace create/edit operations persist atomically, and the isolated DEBUG dashboard now has an add button and expanded task/event editor (fd45b91, 5b3b309, c36a239). Reminder/checklist editing, deletion and actual cloud writes are not yet enabled.
 - Three new portable tests (2086a8a) cover durable base-zero creation/editing, validation, and field preservation. Latest Core and Apple SDK compilation not yet verified.
 - Next: verify CI, add lists/checklists and reminders on synthetic data; test iOS build and actual SQL contract before enabling production editing. PWA/Supabase unchanged; Diana test last.
+
+## Lists, checklists and reminder configuration checkpoint
+- Expanded editor checkpoint 27f9c90: Core successful, iOS queued at observation (run 49880909532).
+- Added list/entry creation, rename, completion and undo; parent validation and queue order preserve offline list relationships (688f1c0, 10844a4). Added lists tab in isolated DEBUG dashboard (2f58d62, c19c198).
+- Task extras support task reminder time, event offsets 0/5/15/30/60/1440 minutes, timezone and up to 30 subtasks with completion. Untouched fields preserved; existing matching subtasks retain opaque values. Recurring-task checklist and missing-date reminder restrictions follow PWA. Extras editor reachable via task/event context menu (fe8ee6c).
+- Added three portable tests (1287d92); latest CI and Apple SDK compilation unconfirmed. Actual notification scheduling/delivery, list deletion, reminder authorization and account integration not enabled. Existing production push service unchanged.
+- Next: validate Core and Apple CI; implement notification occurrence planning and deduplication (avoid duplicate native/PWA pushes), widget/watch interaction with synthetic data, then full integration. Production PWA and Supabase untouched; Diana acceptance last.
