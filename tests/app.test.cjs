@@ -14,7 +14,7 @@ function appHarness(source,recoverySource){
  return (async()=>{
  let count=0;
  const check=(v,label)=>{if(!v)throw Error('FAIL '+label);count++};
- const reset=()=>{store=blank();cfg={};auth=null;cloudError='';syncing=false;controls.clear();editorBaseline=null;modalBusy=false;controls.dialog.open=false;render=()=>{};status=()=>{};toast=()=>{}};
+ const reset=()=>{store=blank();cfg={};auth=null;cloudError='';syncing=false;controls.clear();diskRaw=null;storageIssue='';editorBaseline=null;modalBusy=false;controls.dialog.open=false;render=()=>{};status=()=>{};toast=()=>{}};
  reset();
  const id='00000000-0000-4000-8000-000000000111',id2='00000000-0000-4000-8000-000000000222';
  const item={id,type:'task',title:'one',date:'2026-12-16',done:false,deleted:false};
@@ -55,6 +55,18 @@ reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=true;store.items[i
 reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=false;put(item);store.backup={[id]:{local:item,remote:{...item,title:'remote'},rev:2}};navigator.onLine=true;let conflictWrites=0;rpc=async(name)=>{if(name==='nest_write'){conflictWrites++;throw Error('unexpected retry')}return [{id,rev:2,data:{...item,title:'remote'}}]};await sync();check(conflictWrites===0&&store.queue[id]&&cloudError==='Есть конфликт','conflict not retried automatically');
 
  reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=false;put(item);store.backup={[id]:{local:item,remote:item,rev:0}};check(!activeConflict(id),'historical backup is not active conflict');navigator.onLine=true;rpc=async(name)=>name==='nest_write'?{conflict:false,rev:1}:[{id,rev:1,data:item}];await sync();check(!store.queue[id]&&!store.backup[id],'historical conflict does not block sync');
+
+ reset();put(item);const original=store.items[id].title;localStorage.setItem(KEY,JSON.stringify({items:{[id]:{...item,title:'other tab'}},queue:{},backup:null}));check(!put({...item,title:'stale tab'}),'other tab blocks stale write');check(JSON.parse(localStorage.getItem(KEY)).items[id].title==='other tab'&&store.items[id].title===original,'other tab data preserved');
+ reset();localStorage.setItem(KEY,'{broken');store=loadStore();check(storageIssue&&Object.keys(store.items).length===0,'corrupt store detected');check(!put(item)&&localStorage.getItem(KEY)==='{broken','corrupt bytes never overwritten');
+ reset();localStorage.setItem(KEY,JSON.stringify({items:{[id]:item},queue:{[id2]:{base:0,nonce:'bad'}},backup:null}));store=loadStore();check(!!storageIssue,'orphan queue rejected');
+ reset();put(item);const previous=localStorage.getItem(KEY);cfg={url:'mock'};auth={email:'test'};navigator.onLine=true;rpc=async()=>[{id,rev:2,data:{id,type:'task'}}];await sync();check(localStorage.getItem(KEY)===previous&&cloudError==='Облако недоступно','invalid cloud row not applied');
+ reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=false;put(item);store.backup={[id]:{local:item,remote:{...item,title:'other'},rev:2}};put({...item,title:'new local conflict edit'});check(store.backup[id].local.title==='new local conflict edit','conflict shows current local changes');
+ reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=false;put(item);navigator.onLine=true;rpc=async()=>{localStorage.setItem(KEY,JSON.stringify({items:{[id]:{...item,title:'parallel tab'}},queue:{},backup:null}));return {conflict:false,rev:1}};await sync();check(storageIssue&&JSON.parse(localStorage.getItem(KEY)).items[id].title==='parallel tab','concurrent storage write during RPC preserved');
+
+ reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=false;put(item);navigator.onLine=true;rpc=async()=>({conflict:false,rev:0});await sync();check(store.queue[id]&&store.items[id].title==='one','invalid ACK retains queue');
+ check(validWriteReply({conflict:false,rev:2},id,1),'valid ACK');check(!validWriteReply({conflict:false,rev:'2'},id,1),'reject string revision');check(!validWriteReply({conflict:true,rev:2,item:{...item,id:id2}},id,1),'reject mismatched conflict id');check(validWriteReply({conflict:true,rev:0,item:null},id,1),'missing server row conflict');
+ reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=false;put(item);navigator.onLine=true;rpc=async()=>({conflict:true,rev:2,item:{...item,id:id2}});await sync();check(store.queue[id]&&!store.backup,'bad conflict does not corrupt state');
+ reset();const many={};for(let i=0;i<2000;i++){const k='00000000-0000-4000-8000-'+String(i+1000).padStart(12,'0');many[k]={id:k,type:'task',title:'Test '+i,owner:i%2?'a':'d',date:'2026-12-16'}}store.items=many;check(searchMatches('Test','task','a').length===1000,'search 2000 records');check(all('task').length===2000,'all 2000 records retained');
  return count;
  })();
  `)(localStorage,document,window,navigator,crypto,structuredClone,TextEncoder,FormData,confirm,{clear:()=>{map.clear();failStorage=false;confirmAnswer=false},fail:v=>failStorage=v,dialog,entries:v=>formEntries=v,confirm:v=>confirmAnswer=v},{warn:()=>{}});

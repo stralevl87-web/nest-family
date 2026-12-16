@@ -1,5 +1,5 @@
-const CACHE='nest-shell-v090-1';
-const SHELL=['./','./index.html','./style.css','./style.css?v=0.9.0','./app.js','./app.js?v=0.9.0','./recovery.js','./recovery.js?v=0.9.0','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='nest-shell-v100-rc1';
+const SHELL=['./','./index.html','./style.css','./style.css?v=1.0.0-rc1','./app.js','./app.js?v=1.0.0-rc1','./recovery.js','./recovery.js?v=1.0.0-rc1','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const c=await caches.open(CACHE);
  await c.addAll(SHELL.map(url=>new Request(new URL(url,self.location.href),{cache:'reload'})));
@@ -7,7 +7,7 @@ self.addEventListener('install',e=>e.waitUntil((async()=>{
 })()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
  const keys=await caches.keys();
- await Promise.all(keys.filter(k=>k.startsWith('nest-shell-')&&k!==CACHE).map(k=>caches.delete(k)));
+ await Promise.all(keys.filter(k=>k.startsWith('nest-shell-')&&k!==CACHE&&k!=='nest-shell-v090-1').map(k=>caches.delete(k)));
  await self.clients.claim();
 })()));
 self.addEventListener('fetch',e=>{
@@ -17,8 +17,9 @@ self.addEventListener('fetch',e=>{
   e.respondWith(caches.open(CACHE).then(c=>c.match('./index.html')).then(r=>r||fetch(e.request,{cache:'no-cache'})));return;
  }
  if(SHELL.some(x=>new URL(x,self.location.href).href===u.href)){
-  e.respondWith(caches.open(CACHE).then(c=>c.match(e.request)).then(r=>r||fetch(e.request)));
+  e.respondWith(caches.open(CACHE).then(c=>c.match(e.request)).then(r=>r||fetch(e.request)));return;
  }
+ if(['app.js','style.css','recovery.js'].some(x=>new URL(x,self.location.href).pathname===u.pathname)&&u.search==='?v=0.9.0')e.respondWith(caches.open('nest-shell-v090-1').then(c=>c.match(e.request)).then(r=>r||fetch(e.request)));
 });
 
 self.addEventListener('push',e=>{
