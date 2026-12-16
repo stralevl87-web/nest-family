@@ -2,15 +2,15 @@ name: NEST native CI
 on:
   push:
     branches: ['native/**']
-    paths: ['native/**', '.github/workflows/native-ci.yml']
+    paths: ['native/**', '!native/PROJECT_STATUS.md', '!native/README.md', '.github/workflows/native-ci.yml']
   pull_request:
-    paths: ['native/**', '.github/workflows/native-ci.yml']
+    paths: ['native/**', '!native/PROJECT_STATUS.md', '!native/README.md', '.github/workflows/native-ci.yml']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: native-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   core:
     runs-on: ubuntu-latest
@@ -24,7 +24,7 @@ jobs:
         run: swift test
   ios:
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Xcode version
@@ -45,3 +45,17 @@ jobs:
       - name: Verify embedded widget
         run: |
           test -d "$RUNNER_TEMP/nest-build/Build/Products/Debug-iphonesimulator/NEST.app/PlugIns/NestWidgets.appex"
+      - name: Generate watchOS fixture project
+        if: ${{ !cancelled() }}
+        working-directory: native
+        run: xcodegen generate --spec watch-fixture.yml
+      - name: Compile unsigned watchOS app and complication
+        if: ${{ !cancelled() }}
+        working-directory: native
+        run: |
+          set -o pipefail
+          xcodebuild -project NESTWatchFixture.xcodeproj -scheme NESTWatchFixture -configuration Debug -destination 'generic/platform=watchOS Simulator' -derivedDataPath "$RUNNER_TEMP/nest-watch-build" CODE_SIGNING_ALLOWED=NO build
+      - name: Verify embedded watch complication
+        if: ${{ !cancelled() }}
+        run: |
+          test -d "$RUNNER_TEMP/nest-watch-build/Build/Products/Debug-watchsimulator/NESTWatchFixture.app/PlugIns/NestWatchFixtureWidgets.appex"
