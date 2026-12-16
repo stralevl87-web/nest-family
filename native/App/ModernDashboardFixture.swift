@@ -4,10 +4,9 @@ import NestCore
 import WidgetKit
 
 /// Isolated UI prototype. No cloud, credentials or notifications.
-/// Only the separate debug widget summary key is written.
+/// DEBUG shared workspace, isolated from all real accounts.
 @MainActor
 struct ModernDashboardFixture: View {
-    @State private var workspace: NestLocalWorkspace?
     @State private var rows: [NestVisibleRecord] = []
     @State private var owner = "all"
     @State private var selectedDate = Date()
@@ -58,7 +57,7 @@ struct ModernDashboardFixture: View {
         .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
         .task { await load() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { publishDemoSummary() }
+            if phase == .active { Task { await load() } }
         }
         .onOpenURL { url in
             guard url.scheme == "nest-family", url.host == "demo",
@@ -271,6 +270,7 @@ struct ModernDashboardFixture: View {
         Form {
             Section("Интерактивный виджет") {
                 NavigationLink("Тест виджета") { DemoActionScreen() }
+                Text("Виджет «NEST · Задачи» использует текущие дела деморежима. Старый тест остаётся отдельным.").font(.footnote)
             }
             Section("Оформление") {
                 Picker("Тема", selection: $appearance) {
@@ -373,75 +373,55 @@ struct ModernDashboardFixture: View {
         busy = true
         defer { busy = false }
         do {
-            let active: NestLocalWorkspace
-            if let workspace { active = workspace }
-            else {
-                let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-                let session = try JSONDecoder().decode(NestSession.self, from: Data(#"{"access_token":"fixture","refresh_token":"fixture","expires_in":3600,"user":{"id":"00000000-0000-4000-8000-000000000201"}}"#.utf8))
-                let identity = try NestAccountIdentity(project: "https://fixture.supabase.co", authenticatedSession: session)
-                active = NestLocalWorkspace(root: root.appendingPathComponent("NestModernSynthetic", isDirectory: true), identity: identity)
-                workspace = active
+            rows = try await SharedDemoWorkspace.access(prepare: true) { active in
+                let restored = try await active.restore()
+                if restored.isEmpty { return try await active.acceptRead(Self.seed()) }
+                return restored
             }
-            let restored = try await active.restore()
-            if restored.isEmpty {
-                rows = try await active.acceptRead(Self.seed())
-            } else { rows = restored }
             ready = true
-            publishDemoSummary()
             error = nil
         } catch { self.error = error.localizedDescription }
     }
 
     private func save(_ record: NestVisibleRecord?, type: String, fields: NestTaskFields) async throws {
-        guard !busy, let workspace else { throw NestCloudError.invalidResponse }
+        guard !busy, ready else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
-        if let record { rows = try await workspace.saveFields(of: record, fields: fields) }
-        else { rows = try await workspace.createTask(type: type, fields: fields) }
-        publishDemoSummary()
+        rows = try await SharedDemoWorkspace.access { workspace in
+            if let record { return try await workspace.saveFields(of: record, fields: fields) }
+            return try await workspace.createTask(type: type, fields: fields)
+        }
     }
 
     private func createList(_ title: String, _ parent: String?) async throws {
-        guard !busy, let workspace else { throw NestCloudError.invalidResponse }
+        guard !busy, ready else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
-        rows = try await workspace.createList(title: title, parent: parent)
-        publishDemoSummary()
+        rows = try await SharedDemoWorkspace.access { try await $0.createList(title: title, parent: parent) }
     }
 
     private func updateList(_ record: NestVisibleRecord, _ title: String?, _ done: Bool?) async throws {
-        guard !busy, let workspace else { throw NestCloudError.invalidResponse }
+        guard !busy, ready else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
-        rows = try await workspace.saveList(of: record, title: title, done: done)
-        publishDemoSummary()
+        rows = try await SharedDemoWorkspace.access { try await $0.saveList(of: record, title: title, done: done) }
     }
 
     private func saveExtras(_ record: NestVisibleRecord, extras: NestTaskExtras) async throws {
-        guard !busy, let workspace else { throw NestCloudError.invalidResponse }
+        guard !busy, ready else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
-        rows = try await workspace.saveExtras(of: record, extras: extras)
-        publishDemoSummary()
+        rows = try await SharedDemoWorkspace.access { try await $0.saveExtras(of: record, extras: extras) }
     }
 
     private func toggle(_ record: NestVisibleRecord, completed: Bool, on selectedDay: String) async {
-        guard !busy, let workspace else { return }
+        guard !busy, ready else { return }
         busy = true
         defer { busy = false }
         do {
-            rows = try await workspace.saveCompletion(of: record, completed: completed, day: selectedDay)
-            publishDemoSummary()
+            rows = try await SharedDemoWorkspace.access { try await $0.saveCompletion(of: record, completed: completed, day: selectedDay) }
             error = nil
         } catch { self.error = error.localizedDescription }
-    }
-
-    private func publishDemoSummary() {
-        guard ready,
-              let data = try? JSONEncoder().encode(WidgetSnapshot.make(rows: rows.map { $0.record.row })),
-              let defaults = UserDefaults(suiteName: WidgetSnapshot.group) else { return }
-        defaults.set(data, forKey: "nest-demo-widget-summary-v1")
-        WidgetCenter.shared.reloadTimelines(ofKind: "NestDemoToday")
     }
 
     private static func seed() throws -> Data {
