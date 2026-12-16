@@ -154,3 +154,8 @@ Resume from this file if a development chat is interrupted.
 ## First local Apple SDK build
 - 2026-12-16: Alexey supplied successful local unsigned iOS Simulator Debug build log, Xcode 27.3 (27C47), Apple Silicon Mac. BUILD SUCCEEDED; ValidateEmbeddedBinary completed for NestWidgets.appex. Local checkout obtained from native/v1.1-sync after acd52b4; exact local HEAD not yet reported.
 - Local macOS Core test output not yet supplied. iOS runtime, widget behavior, device signing, watchOS build and pairing remain unverified. Next: compile watch fixture, then run isolated synthetic UI fixtures. No production writes or Diana acceptance yet.
+
+## First successful local watchOS build
+- Alexey supplied Xcode 27.3 (27C47) watchOS simulator build log: BUILD SUCCEEDED; embedded NestWatchFixtureWidgets.appex validation completed with bundle version warning (extension 1.0 vs app 1.1.0). Both iOS and watchOS Apple SDK builds now confirmed for local checkout; exact SHA not supplied yet.
+- c7ba998 and 65ba296 explicitly set generated plist CFBundleShortVersionString and CFBundleVersion from shared build settings in watchOS and iOS specs. Rebuild required to verify warning eliminated.
+- Next: verify available simulator runtimes/devices, launch synthetic modern UI and watch fixture, test offline edits and local persistence. No paired transport or interactive widget completion verified. No production writes; Diana last.
