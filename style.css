@@ -46,3 +46,8 @@ button:disabled{opacity:.48;cursor:default}
 
 /* NEST v0.9: accessible search and responsive layout */
 .search-filters{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;align-items:end}.search-filters label{grid-row:1}.search-filters select{grid-row:2;min-width:0}.search-filters label:nth-of-type(2){grid-column:2}.search-filters select:nth-of-type(2){grid-column:2}.item .body button{overflow-wrap:anywhere}.modal-head{gap:10px}.modal-head h2{overflow-wrap:anywhere}.modal-head button{flex:none}.item .body small{overflow-wrap:anywhere}#status{overflow-wrap:anywhere;max-width:100%}.header-actions{flex:none}@media(max-width:360px){header{padding-inline:12px}main{padding-inline:10px}.filters button{padding-inline:10px}dialog{padding:13px}.search-filters{gap:3px 6px}}
+
+/* RC2: close control outside the form, accessible above sticky actions. */
+#modal .modal-head{position:sticky;top:0;z-index:10;background:var(--card);padding:3px 0 8px;isolation:isolate}
+#modal #close{display:grid;place-items:center;flex:none;width:48px;height:48px;min-height:48px;padding:0;border-radius:50%;background:var(--soft);font-size:22px;line-height:1;touch-action:manipulation;cursor:pointer;pointer-events:auto}
+#modal #actions{z-index:2}#settings-close{touch-action:manipulation}
