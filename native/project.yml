@@ -16,10 +16,16 @@ targets:
     type: application
     platform: iOS
     sources: [App]
+    info:
+      path: App/GeneratedInfo.plist
+      properties:
+        CFBundleDisplayName: NEST
+        CFBundleURLTypes:
+          - CFBundleURLName: com.stralevl87.nest.navigation
+            CFBundleURLSchemes: [nest-family]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.stralevl87.nest
-        GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: NEST
         CODE_SIGN_ENTITLEMENTS: App/Nest.entitlements
     dependencies:
