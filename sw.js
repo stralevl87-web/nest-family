@@ -1,5 +1,5 @@
-const CACHE='nest-shell-v031-1';
-const SHELL=['./','./index.html','./style.css','./app.js','./app.js?v=0.3.1','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='nest-shell-v05-1';
+const SHELL=['./','./index.html','./style.css','./style.css?v=0.5','./app.js','./app.js?v=0.5','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const c=await caches.open(CACHE);
  await c.addAll(SHELL.map(url=>new Request(new URL(url,self.location.href),{cache:'reload'})));
@@ -26,7 +26,7 @@ self.addEventListener('push',e=>{
  try{payload=e.data?e.data.json():{}}catch{}
  e.waitUntil(self.registration.showNotification('NEST',{
   body:typeof payload.body==='string'?payload.body.slice(0,200):'Новое уведомление',
-  icon:'./icon-192.png',tag:'nest-test',data:{url:self.registration.scope}
+  icon:'./icon-192.png',tag:typeof payload.tag==='string'?payload.tag.slice(0,100):'nest-test',data:{url:self.registration.scope}
  }));
 });
 self.addEventListener('notificationclick',e=>{
