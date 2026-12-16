@@ -269,6 +269,9 @@ struct ModernDashboardFixture: View {
 
     private var settings: some View {
         Form {
+            Section("Интерактивный виджет") {
+                NavigationLink("Тест виджета") { DemoActionScreen() }
+            }
             Section("Оформление") {
                 Picker("Тема", selection: $appearance) {
                     Text("Как в системе").tag(0)
