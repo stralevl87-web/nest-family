@@ -41,4 +41,48 @@ final class NestCoreTests: XCTestCase {
         XCTAssertThrowsError(try NestCloud(project: "https://example.com", publicKey: "sb_publishable_test"))
         XCTAssertThrowsError(try NestCloud(project: "https://abc.supabase.co", publicKey: "service_role"))
     }
+
+    func testWeekdaysAndRepeatEnd() throws {
+        let r = try row("\"date\":\"2026-12-18\",\"repeat\":\"weekdays\",\"repeatUntil\":\"2026-12-21\"")
+        XCTAssertTrue(NestCalendar.occurs(r.data, on: "2026-12-18", calendar: c))
+        XCTAssertFalse(NestCalendar.occurs(r.data, on: "2026-12-19", calendar: c))
+        XCTAssertTrue(NestCalendar.occurs(r.data, on: "2026-12-21", calendar: c))
+        XCTAssertFalse(NestCalendar.occurs(r.data, on: "2026-12-22", calendar: c))
+    }
+    func testBiweeklyAndBeforeStart() throws {
+        let r = try row("\"date\":\"2026-12-16\",\"repeat\":\"biweekly\"")
+        XCTAssertFalse(NestCalendar.occurs(r.data, on: "2026-12-02", calendar: c))
+        XCTAssertFalse(NestCalendar.occurs(r.data, on: "2026-12-23", calendar: c))
+        XCTAssertTrue(NestCalendar.occurs(r.data, on: "2026-12-30", calendar: c))
+    }
+    func testWidgetExpiresAtMidnight() throws {
+        let noon = try XCTUnwrap(NestCalendar.date("2026-12-16", calendar: c))
+        let late = try XCTUnwrap(c.date(bySettingHour: 23, minute: 55, second: 0, of: noon))
+        let s = WidgetSnapshot.make(rows: [], now: late, calendar: c)
+        XCTAssertTrue(s.valid)
+        XCTAssertTrue(s.isCurrent(now: late, calendar: c))
+        XCTAssertEqual(s.expiry(calendar: c), late.addingTimeInterval(300))
+        XCTAssertFalse(s.isCurrent(now: late.addingTimeInterval(300), calendar: c))
+        XCTAssertFalse(s.isCurrent(now: late.addingTimeInterval(-1), calendar: c))
+    }
+    func testInvalidWidgetCounts() throws {
+        let now = try XCTUnwrap(NestCalendar.date("2026-12-16", calendar: c))
+        let s = WidgetSnapshot(created: now, day: "2026-12-16", counts: ["all": 1, "a": 2, "d": 0, "g": 0], totals: ["all": 1, "a": 2, "d": 0, "g": 0])
+        XCTAssertFalse(s.valid)
+        XCTAssertFalse(s.isCurrent(now: now, calendar: c))
+        let negative = WidgetSnapshot(created: now, day: "2026-12-16", counts: ["all": -1, "a": -1, "d": 0, "g": 0], totals: ["all": 0, "a": 0, "d": 0, "g": 0])
+        XCTAssertFalse(negative.valid)
+        let huge = WidgetSnapshot(created: now, day: "2026-12-16", counts: ["all": Int.max, "a": Int.max, "d": 1, "g": 0], totals: ["all": Int.max, "a": Int.max, "d": 1, "g": 0])
+        XCTAssertFalse(huge.valid)
+    }
+    func testWidgetOwnerCountsAndCompleted() throws {
+        let a = try row("\"date\":\"2026-12-16\",\"owner\":\"a\",\"done\":true")
+        let d = try row("\"date\":\"2026-12-16\",\"owner\":\"d\"")
+        let g = try row("\"date\":\"2026-12-16\",\"owner\":\"legacy\"")
+        let now = try XCTUnwrap(NestCalendar.date("2026-12-16", calendar: c))
+        let s = WidgetSnapshot.make(rows: [a,d,g], now: now, calendar: c)
+        XCTAssertTrue(s.valid)
+        XCTAssertEqual(s.counts, ["all":2,"a":0,"d":1,"g":1])
+        XCTAssertEqual(s.totals, ["all":3,"a":1,"d":1,"g":1])
+    }
 }
