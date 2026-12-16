@@ -150,3 +150,7 @@ Resume from this file if a development chat is interrupted.
 - Core at 2549b47: 63 tests, zero failures (run 49884225461, job 153731153794, verified logs).
 - 5c8a719 changes CI to cancel-in-progress: false, excludes status/README-only commits and adds unsigned watchOS build and embedded complication verification. Pending runs can still be replaced. New run 49886777129 pending at observation. No verified Apple build yet.
 - Stop source changes until Apple compilation results are available. Production PWA/Supabase untouched; Diana acceptance last.
+
+## First local Apple SDK build
+- 2026-12-16: Alexey supplied successful local unsigned iOS Simulator Debug build log, Xcode 27.3 (27C47), Apple Silicon Mac. BUILD SUCCEEDED; ValidateEmbeddedBinary completed for NestWidgets.appex. Local checkout obtained from native/v1.1-sync after acd52b4; exact local HEAD not yet reported.
+- Local macOS Core test output not yet supplied. iOS runtime, widget behavior, device signing, watchOS build and pairing remain unverified. Next: compile watch fixture, then run isolated synthetic UI fixtures. No production writes or Diana acceptance yet.
