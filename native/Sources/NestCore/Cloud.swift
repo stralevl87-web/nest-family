@@ -20,8 +20,12 @@ public struct NestSession: Codable, Sendable {
     public let accessToken: String
     public let refreshToken: String
     public let expiresIn: Int
+    public struct User: Codable, Sendable { public let id: String }
+    // Optional for older stored sessions. Never guess an identity from email
+    // or from an unverified token when selecting a writable workspace.
+    public let user: User?
     enum CodingKeys: String, CodingKey {
-        case accessToken = "access_token", refreshToken = "refresh_token", expiresIn = "expires_in"
+        case accessToken = "access_token", refreshToken = "refresh_token", expiresIn = "expires_in", user
     }
     public var valid: Bool {
         !accessToken.isEmpty && !refreshToken.isEmpty && expiresIn > 0 && expiresIn <= 604800
