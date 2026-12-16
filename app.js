@@ -122,7 +122,7 @@ async function recoveryPlan(raw){
  if(syncing)throw Error('Идёт синхронизация. Повторите через несколько секунд.');
  if(cfg.url&&(!auth||!navigator.onLine))throw Error('Для восстановления в семейное облако войдите в аккаунт и подключитесь к интернету.');
  syncing=true;status();
- try{return planRecovery(raw,store.items,cfg.url?await rpc('nest_read'):[])}
+ try{const rows=cfg.url?await rpc('nest_read'):[];return planRecovery(raw,store.items,rows)}
  finally{syncing=false;status()}
 }
 async function recoveryPreview(raw,serial){
@@ -225,9 +225,9 @@ function modal(title,body,actions,handler){
  const serial=++modalSerial;editorBaseline=null;modalBusy=false;
  $('#modal-title').textContent=title;$('#fields').innerHTML=body;$('#actions').innerHTML=actions;$('#error').textContent='';
  $('#editor').onsubmit=async e=>{e.preventDefault();if(modalBusy)return;modalBusy=true;
-  const data=new FormData(e.target),buttons=[...$('#actions').querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
+  const data=new FormData(e.target),buttons=[...e.target.querySelectorAll('button')].map(b=>[b,b.disabled]);buttons.forEach(([b])=>b.disabled=true);
   try{await handler(data)}catch(err){if(serial===modalSerial)$('#error').textContent=err.message}
-  finally{if(serial===modalSerial){modalBusy=false;buttons.forEach(b=>b.disabled=false)}}
+  finally{if(serial===modalSerial){modalBusy=false;buttons.forEach(([b,was])=>b.disabled=was)}}
  };
  if(!$('#modal').open)$('#modal').showModal()
 }
