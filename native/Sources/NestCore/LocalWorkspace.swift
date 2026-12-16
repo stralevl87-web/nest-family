@@ -84,6 +84,22 @@ public actor NestLocalWorkspace {
         try await change(selected) { try $0.edit(title: title, notes: notes) }
     }
 
+    public func createTask(type: String, fields: NestTaskFields) async throws -> [NestVisibleRecord] {
+        guard !busy else { throw NestCloudError.invalidResponse }
+        busy = true
+        defer { busy = false }
+        let request = try fields.create(type: type)
+        guard !(try await visible()).contains(where: { $0.id == request.id }) else {
+            throw NestCloudError.invalidResponse
+        }
+        try await outbox.enqueue(request)
+        return try await visible()
+    }
+
+    public func saveFields(of selected: NestVisibleRecord, fields: NestTaskFields) async throws -> [NestVisibleRecord] {
+        try await change(selected) { try fields.edit($0) }
+    }
+
     public func saveCompletion(of selected: NestVisibleRecord, completed: Bool, day: String) async throws -> [NestVisibleRecord] {
         try await change(selected) { try $0.setCompleted(completed, on: day) }
     }
@@ -97,7 +113,7 @@ public actor NestLocalWorkspace {
         guard let current = rows.first(where: { $0.id == selected.id }),
               current.status == .cloudCopy || current.status == .pending,
               current.localNonce == selected.localNonce,
-              current.record.row.rev == selected.record.row.rev,
+              current.record.baseRevision == selected.record.baseRevision,
               current.record.payload == selected.record.payload
         else { throw NestCloudError.invalidResponse }
         let request = try build(current.record)
