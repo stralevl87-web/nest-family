@@ -31,11 +31,15 @@ struct SummaryView: View {
     private var remaining: Int { entry.snapshot?.counts["all"] ?? 0 }
     private var total: Int { entry.snapshot?.totals["all"] ?? 0 }
     private func ownerLine(_ name: String, key: String) -> some View {
-        HStack {
-            Text(name).font(.caption).lineLimit(1)
-            Spacer(minLength: 2)
-            Text("\(entry.snapshot?.counts[key] ?? 0)").font(.subheadline.weight(.semibold)).monospacedDigit()
+        Link(destination: NestWidgetRoute.url(owner: key)!) {
+            HStack {
+                Text(name).font(.caption).lineLimit(1)
+                Spacer(minLength: 2)
+                Text("\(entry.snapshot?.counts[key] ?? 0)").font(.subheadline.weight(.semibold)).monospacedDigit()
+                Image(systemName: "chevron.right").font(.caption2)
+            }
         }.accessibilityElement(children: .combine)
+            .accessibilityHint("Открыть дела в NEST")
     }
     var body: some View {
         Group {
@@ -78,6 +82,8 @@ struct SummaryView: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
         }
+        .widgetURL(NestWidgetRoute.url(owner: "all"))
+        .privacySensitive()
         .containerBackground(for: .widget) { Color(red: 0.25, green: 0.41, blue: 0.34).opacity(0.13) }
     }
 }
