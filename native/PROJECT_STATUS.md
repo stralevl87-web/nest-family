@@ -168,3 +168,9 @@ Resume from this file if a development chat is interrupted.
 - User explicitly confirmed 10/10 manual checks on iPhone 18 Pro simulator: family filters; task completion and undo; completed section; create task; edit title/date/notes; calendar/date navigation; undated section; list and entry creation; settings/theme switching; relaunch and persistence. This is synthetic UI acceptance, not production sync or real-device acceptance.
 - Visual issues from prior screenshot remain: date/header legibility, secondary text contrast, family filter tap targets. Theme persistence, offline network isolation and reminder delivery not separately verified.
 - Next: launch and test watch fixture, complication display, then address visual issues and implement isolated companion transport. Diana acceptance last.
+
+## Watch runtime acceptance and first visual refinement
+- User supplied Device Hub screenshot confirming standalone watch app launched on Apple Watch Series 12 (46mm) simulator. User confirmed 7/7 manual checks: scroll, owner filter, complete, counter/progress, undo, events, relaunch persistence. Combined synthetic UI manual checks: 17/17. Watch complication display and phone/watch pairing remain unverified.
+- 23db8e6: modern iPhone fixture uses inline navigation titles, date strip before content, 44pt family filter buttons with selected accessibility traits, stronger row metadata, stored demo theme. Demo notice moved after day content; no live account code changed.
+- f7b7c1d: watch fixture combines progress/count into one row, moves local demo label to footer, improves task title typography. No change to existing local completion storage.
+- Rebuild and verify visual changes and post-version-fix warnings before continuing. Next: widget/complication runtime checks, isolated companion integration. No production writes; Diana last.
