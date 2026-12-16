@@ -69,4 +69,21 @@ final class LocalWorkspaceTests: XCTestCase {
         XCTAssertThrowsError(try NestAccountIdentity(project: "https://test.supabase.co", authenticatedSession: legacy))
         XCTAssertFalse(a.matchesRenewal(legacy))
     }
+
+    func testCompletionAndUndoPersistAsLatestDraft() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let account = try identity(userA)
+        let workspace = NestLocalWorkspace(root: root, identity: account)
+        let initial = try await workspace.acceptRead(rawRead("Task"))
+        let selected = try XCTUnwrap(initial.first)
+        let completed = try await workspace.saveCompletion(of: selected, completed: true, day: "2026-12-16")
+        XCTAssertTrue(completed.first?.record.row.data.done == true)
+        XCTAssertEqual(completed.first?.status, .pending)
+        let undo = try await workspace.saveCompletion(of: XCTUnwrap(completed.first), completed: false, day: "2026-12-16")
+        XCTAssertTrue(undo.first?.record.row.data.done == false)
+        let restored = try await NestLocalWorkspace(root: root, identity: account).restore()
+        XCTAssertEqual(restored.first?.record.row.data.done, false)
+        XCTAssertEqual(restored.first?.localNonce, undo.first?.localNonce)
+    }
 }
