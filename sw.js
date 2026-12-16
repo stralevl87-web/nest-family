@@ -1,5 +1,5 @@
-const CACHE='nest-shell-v080-1';
-const SHELL=['./','./index.html','./style.css','./style.css?v=0.8.0','./app.js','./app.js?v=0.8.0','./recovery.js','./recovery.js?v=0.8.0','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='nest-shell-v090-1';
+const SHELL=['./','./index.html','./style.css','./style.css?v=0.9.0','./app.js','./app.js?v=0.9.0','./recovery.js','./recovery.js?v=0.9.0','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const c=await caches.open(CACHE);
  await c.addAll(SHELL.map(url=>new Request(new URL(url,self.location.href),{cache:'reload'})));
@@ -14,7 +14,7 @@ self.addEventListener('fetch',e=>{
  const u=new URL(e.request.url);
  if(e.request.method!=='GET'||u.origin!==self.location.origin)return;
  if(e.request.mode==='navigate'){
-  e.respondWith(fetch(e.request,{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error('Navigation failed');return r}).catch(()=>caches.open(CACHE).then(c=>c.match('./index.html'))));return;
+  e.respondWith(caches.open(CACHE).then(c=>c.match('./index.html')).then(r=>r||fetch(e.request,{cache:'no-cache'})));return;
  }
  if(SHELL.some(x=>new URL(x,self.location.href).href===u.href)){
   e.respondWith(caches.open(CACHE).then(c=>c.match(e.request)).then(r=>r||fetch(e.request)));
