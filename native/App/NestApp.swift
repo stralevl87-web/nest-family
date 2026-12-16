@@ -229,6 +229,8 @@ import Network
         if args.contains("--normal-mode") || offlineDemo {
             defaults.removeObject(forKey: key)
             UserDefaults(suiteName: WidgetSnapshot.group)?.removeObject(forKey: "nest-demo-widget-summary-v1")
+            UserDefaults(suiteName: WidgetSnapshot.group)?.removeObject(forKey: "nest-demo-workspace-enabled-v1")
+            WidgetCenter.shared.reloadTimelines(ofKind: "NestDemoTasks")
             WidgetCenter.shared.reloadTimelines(ofKind: "NestDemoToday")
         } else if args.contains("--modern-ui-fixture") {
             defaults.set(true, forKey: key)
