@@ -221,7 +221,9 @@ import Network
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--offline-edit-fixture") {
+            if ProcessInfo.processInfo.arguments.contains("--modern-ui-fixture") {
+                ModernDashboardFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--offline-edit-fixture") {
                 OfflineEditFixture()
             } else {
                 HomeView(store: store)
