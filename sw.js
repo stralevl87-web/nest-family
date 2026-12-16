@@ -1,5 +1,5 @@
-const CACHE='nest-shell-v03-1';
-const SHELL=['./','./index.html','./style.css','./app.js','./app.js?v=0.3','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='nest-shell-v031-1';
+const SHELL=['./','./index.html','./style.css','./app.js','./app.js?v=0.3.1','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const c=await caches.open(CACHE);
  await c.addAll(SHELL.map(url=>new Request(new URL(url,self.location.href),{cache:'reload'})));
