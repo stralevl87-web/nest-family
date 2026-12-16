@@ -122,6 +122,7 @@ struct NestDemoSummaryWidget: Widget {
         #if DEBUG
         NestDemoSummaryWidget()
         NestDemoActionWidget()
+        NestDemoTasksWidget()
         #endif
     }
 }
