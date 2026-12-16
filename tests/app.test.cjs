@@ -35,6 +35,19 @@ function appHarness(source,recoverySource){
  controls.dialog.open=true;controls.entries([['title','draft']]);editorBaseline='different';controls.confirm(false);check(close(true)&&!controls.dialog.open,'successful save bypasses discard');
  controls.dialog.open=true;modalBusy=true;check(!close()&&controls.dialog.open,'cannot close pending submit');modalBusy=false;close(true);
  check(planRecovery({items:{[id]:item}},{}).items.length===1,'planner available to app');
+ reset();put(item);const missing={...item,id:id2,title:'Missing'};const raw={items:{[id]:{...item,title:'old copy'},[id2]:missing}};
+ let submitRecovery;modal=(title,body,actions,handler)=>{modalSerial++;controls.dialog.open=true;submitRecovery=handler};backups=()=>{};
+ controls.dialog.open=true;await recoveryPreview(raw,modalSerial);check(typeof submitRecovery==='function','preview registers confirmation');
+ await submitRecovery(new Set(['family-confirm']));check(store.items[id].title==='one'&&store.items[id2].title==='Missing','add only missing data');
+ check(store.items[id2].rev===0&&store.items[id2].reminderTime==='','restore resets revision and reminders');
+ check(snapshots().some(s=>!s.store.items[id2]&&s.store.items[id]),'pre-import snapshot');
+ await recoveryPreview(raw,modalSerial);let rejected=false;try{await submitRecovery(new Set())}catch{rejected=true}check(rejected,'requires family confirmation');
+ reset();controls.dialog.open=true;await recoveryPreview({items:{[id]:item}},modalSerial);controls.fail(true);rejected=false;try{await submitRecovery(new Set(['family-confirm']))}catch{rejected=true}check(rejected&&!store.items[id]&&!syncing,'quota failure leaves recovery unchanged');controls.fail(false);
+ reset();controls.dialog.open=true;await recoveryPreview({items:{[id]:item}},modalSerial);put({...item,title:'new after preview'});rejected=false;try{await submitRecovery(new Set(['family-confirm']))}catch{rejected=true}check(rejected&&store.items[id].title==='new after preview','stale preview rejected');
+ reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=false;rejected=false;try{await recoveryPlan({items:{[id]:item}})}catch{rejected=true}check(rejected&&!syncing,'cloud recovery requires online');
+ reset();cfg={url:'mock'};auth={email:'test'};navigator.onLine=true;rpc=async(name)=>{if(name==='nest_read')return [{id,rev:1,data:item}];throw Error('unexpected write')};
+ const preview=await recoveryPlan({items:{[id]:item,[id2]:missing}});check(preview.items.length===1&&preview.items[0].id===id2,'cloud recovery skips remote ID');
+
  return count;
  })();
  `)(localStorage,document,window,navigator,crypto,structuredClone,TextEncoder,FormData,confirm,{clear:()=>{map.clear();failStorage=false;confirmAnswer=false},fail:v=>failStorage=v,dialog,entries:v=>formEntries=v,confirm:v=>confirmAnswer=v},{warn:()=>{}});
