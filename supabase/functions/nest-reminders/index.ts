@@ -24,6 +24,8 @@ Deno.serve(async(req)=>{
   if(body.mode==="check")return reply({ok:true,mode:"check"});
   if(body.mode!=="run")return reply({error:"Invalid mode"},400);
   const rows=await rpc("nest_claim_reminders");
+  const alerts=await rpc("nest_claim_task_alerts").catch(e=>{console.error("Task alerts unavailable",e.message);return []});
+  if(Array.isArray(alerts)&&Array.isArray(rows))rows.push(...alerts);
   if(!Array.isArray(rows))throw Error("Invalid claim response");
   let accepted=0,failed=0,unrecorded=0;
   // Limit parallel requests while keeping the batch within Edge execution limits.
@@ -32,7 +34,7 @@ Deno.serve(async(req)=>{
    try{
     if(!allowedEndpoint(row.subscription?.endpoint))throw Error("Invalid endpoint");
     await webpush.sendNotification(row.subscription,JSON.stringify({
-     title:"NEST",body:(row.kind==="task"?"Задача: ":"Событие: ")+String(row.item_title||"Напоминание").slice(0,150),
+     title:"NEST",body:(({task:"Задача: ",event:"Событие: ",assigned:"Вам назначена задача: ",completed:"Выполнена задача: "} as Record<string,string>)[row.kind]||"Напоминание: ")+String(row.item_title||"Напоминание").slice(0,150),
      tag:"nest-reminder-"+row.log_id
     }),{TTL:600,urgency:"high",timeout:8000,vapidDetails:{
      subject:"https://stralevl87-web.github.io/nest-family/",publicKey:pub,privateKey:priv
