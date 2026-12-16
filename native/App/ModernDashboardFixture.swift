@@ -233,7 +233,10 @@ struct ModernDashboardFixture: View {
         let blocked = busy || record.status == .reviewNeeded || record.status == .awaitingCloudRead
         return HStack(alignment: .center, spacing: 8) {
             if item.type == "task" {
-                Button { Task { await toggle(record, completed: !completed) } } label: {
+                Button {
+                    let selectedDay = day
+                    Task { await toggle(record, completed: !completed, on: selectedDay) }
+                } label: {
                     Image(systemName: completed ? "checkmark.circle.fill" : "circle")
                         .font(.title2).foregroundStyle(accent)
                         .frame(minWidth: 44, minHeight: 44)
@@ -321,12 +324,12 @@ struct ModernDashboardFixture: View {
         rows = try await workspace.saveEdit(of: record, title: title, notes: notes)
     }
 
-    private func toggle(_ record: NestVisibleRecord, completed: Bool) async {
+    private func toggle(_ record: NestVisibleRecord, completed: Bool, on selectedDay: String) async {
         guard !busy, let workspace else { return }
         busy = true
         defer { busy = false }
         do {
-            rows = try await workspace.saveCompletion(of: record, completed: completed, day: day)
+            rows = try await workspace.saveCompletion(of: record, completed: completed, day: selectedDay)
             error = nil
         } catch { self.error = error.localizedDescription }
     }
