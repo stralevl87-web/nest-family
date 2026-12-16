@@ -53,6 +53,12 @@ public actor NestOutboxFile {
         try save(queue)
     }
 
+    public func stageEdit(_ request: NestWriteRequest, expectedNonce: UUID) throws {
+        var queue = try load()
+        try queue.stageEdit(request, expectedNonce: expectedNonce)
+        try save(queue)
+    }
+
     @discardableResult
     public func acknowledge(id: String, nonce: UUID, response: Data) throws -> Bool {
         var queue = try load()
