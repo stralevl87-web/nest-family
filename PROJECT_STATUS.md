@@ -1,6 +1,13 @@
-# NEST — v1.0 audit work in progress
+# NEST — v1.0 RC1
 
-Branch release/v1.0; base 88cb034baa9fa58fdeb5afa922c4f9292379557d; main remains v0.9. No deployment yet. Added best-effort stale-tab detection before local persistence and cloud sync; corrupt storage is not overwritten, raw export available; invalid cloud rows rejected; conflict display refreshed on local edits. This is not an atomic multi-tab lock and not complete protection against simultaneous writes. 54 app and 20 recovery checks passed in JS-isolate with mocked DOM/storage/RPC. Real browser, iPhone, Supabase checks and final version/cache bump pending. Native widgets and watchOS are planned separately in APPLE_INTEGRATION.md.
+Кандидат на финальный релиз PWA; локальные ключи и схема Supabase сохранены, SQL-миграция не требуется.
+- Защита от перезаписи повреждённого хранилища, экспорт исходных данных, обнаружение устаревшей вкладки перед записью и во время синхронизации.
+- Валидация ответов облачного чтения и записи; ошибочный ACK не удаляет очередь; обновление отображения конфликта при локальных изменениях.
+- Защита от устаревшего ответа обновления сессии; согласованная версия PWA, сохранение предыдущего кэша v0.9.
+- 62 проверки приложения и 20 проверок восстановления выполнены в JavaScript-изоляте с имитацией DOM, RPC, localStorage; проверены синтаксис JS и версии ресурсов. Нагрузочный сценарий поиска 2000 синтетических записей, не измерение производительности реального браузера.
+- Ручная приёмка: [ACCEPTANCE.md](ACCEPTANCE.md), read-only аудит: [supabase-audit.sql](supabase-audit.sql). Реальные iPhone, уведомления, действующая Supabase и развёртывание Pages ещё не подтверждены.
+- Нативная Apple интеграция: [APPLE_INTEGRATION.md](APPLE_INTEGRATION.md), следующий крупный этап после приёмки.
+- Ветка release/v1.0; после слияния проверить развёртывание. Не считать финальной стабильной версией до приёмки.
 
 # NEST — состояние проекта
 
