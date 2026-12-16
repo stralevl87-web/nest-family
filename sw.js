@@ -1,1 +1,22 @@
-const CACHE='nest-shell-v02-1';const SHELL=['./','./index.html','./style.css','./app.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL))));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('nest-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;if(e.request.mode==='navigate'){e.respondWith(fetch(e.request).catch(()=>caches.match('./index.html')));return}if(SHELL.some(x=>new URL(x,self.location.href).href===e.request.url))e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)))});
+const CACHE='nest-shell-v02-2';
+const SHELL=['./','./index.html','./style.css','./app.js','./app.js?v=0.2.1','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+self.addEventListener('install',e=>e.waitUntil((async()=>{
+ const c=await caches.open(CACHE);
+ await c.addAll(SHELL.map(url=>new Request(new URL(url,self.location.href),{cache:'reload'})));
+ await self.skipWaiting();
+})()));
+self.addEventListener('activate',e=>e.waitUntil((async()=>{
+ const keys=await caches.keys();
+ await Promise.all(keys.filter(k=>k.startsWith('nest-shell-')&&k!==CACHE).map(k=>caches.delete(k)));
+ await self.clients.claim();
+})()));
+self.addEventListener('fetch',e=>{
+ const u=new URL(e.request.url);
+ if(e.request.method!=='GET'||u.origin!==self.location.origin)return;
+ if(e.request.mode==='navigate'){
+  e.respondWith(fetch(e.request,{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error('Navigation failed');return r}).catch(()=>caches.open(CACHE).then(c=>c.match('./index.html'))));return;
+ }
+ if(SHELL.some(x=>new URL(x,self.location.href).href===u.href)){
+  e.respondWith(caches.open(CACHE).then(c=>c.match(e.request)).then(r=>r||fetch(e.request)));
+ }
+});
