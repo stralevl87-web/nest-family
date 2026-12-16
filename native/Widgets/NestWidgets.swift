@@ -7,9 +7,10 @@ struct SummaryEntry: TimelineEntry {
     let snapshot: WidgetSnapshot?
 }
 struct SummaryProvider: TimelineProvider {
+    var storageKey = WidgetSnapshot.storageKey
     func placeholder(in context: Context) -> SummaryEntry { .init(date: Date(), snapshot: nil) }
     private func entry() -> SummaryEntry {
-        let data = UserDefaults(suiteName: WidgetSnapshot.group)?.data(forKey: WidgetSnapshot.storageKey)
+        let data = UserDefaults(suiteName: WidgetSnapshot.group)?.data(forKey: storageKey)
         let snapshot = data.flatMap { try? JSONDecoder().decode(WidgetSnapshot.self, from: $0) }
         return SummaryEntry(date: Date(), snapshot: snapshot)
     }
@@ -26,12 +27,17 @@ struct SummaryProvider: TimelineProvider {
 }
 struct SummaryView: View {
     let entry: SummaryEntry
+    var demo = false
+    private func route(_ owner: String) -> URL? {
+        if demo { return URL(string: "nest-family://demo/\(owner)") }
+        return NestWidgetRoute.url(owner: owner)
+    }
     @Environment(\.widgetFamily) var family
     private var fresh: Bool { entry.snapshot?.isCurrent(now: entry.date) == true }
     private var remaining: Int { entry.snapshot?.counts["all"] ?? 0 }
     private var total: Int { entry.snapshot?.totals["all"] ?? 0 }
     private func ownerLine(_ name: String, key: String) -> some View {
-        Link(destination: NestWidgetRoute.url(owner: key)!) {
+        Link(destination: route(key)!) {
             HStack {
                 Text(name).font(.caption).lineLimit(1)
                 Spacer(minLength: 2)
@@ -54,7 +60,7 @@ struct SummaryView: View {
             } else if family == .systemMedium && fresh {
                 HStack(spacing: 16) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("NEST.").font(.headline)
+                        Text(demo ? "NEST · Демо" : "NEST.").font(.headline)
                         Text("\(remaining)").font(.system(size: 40, weight: .semibold, design: .rounded))
                         Text("задач осталось").font(.caption)
                         ProgressView(value: Double(total-remaining), total: Double(max(1,total)))
@@ -68,7 +74,7 @@ struct SummaryView: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("NEST.").font(.headline)
+                    Text(demo ? "NEST · Демо" : "NEST.").font(.headline)
                     Spacer(minLength: 0)
                     if fresh {
                         Text("\(remaining)").font(.system(size: 42, weight: .semibold, design: .rounded)).contentTransition(.numericText())
@@ -82,17 +88,39 @@ struct SummaryView: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
         }
-        .widgetURL(NestWidgetRoute.url(owner: "all"))
+        .widgetURL(route("all"))
         .privacySensitive()
         .containerBackground(for: .widget) { Color(red: 0.25, green: 0.41, blue: 0.34).opacity(0.13) }
     }
 }
-@main struct NestSummaryWidget: Widget {
+struct NestSummaryWidget: Widget {
     let kind = "NestTodaySummary"
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: SummaryProvider()) { entry in SummaryView(entry: entry) }
             .configurationDisplayName("NEST — сегодня")
             .description("Количество оставшихся семейных задач. Без названий и личных данных.")
             .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
+    }
+}
+
+#if DEBUG
+struct NestDemoSummaryWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "NestDemoToday", provider: SummaryProvider(storageKey: "nest-demo-widget-summary-v1")) {
+            SummaryView(entry: $0, demo: true)
+        }
+        .configurationDisplayName("NEST · Демо")
+        .description("Только синтетические задачи, отдельно от семейного аккаунта.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+#endif
+
+@main struct NestWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        NestSummaryWidget()
+        #if DEBUG
+        NestDemoSummaryWidget()
+        #endif
     }
 }
