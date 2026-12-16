@@ -119,7 +119,7 @@ struct ModernDashboardFixture: View {
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Выполнено сегодня").font(.subheadline).foregroundStyle(.secondary)
+            Text("Выполнено за день").font(.subheadline).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline) {
                 Text("\(done) из \(tasks.count)")
                     .font(.system(.largeTitle, design: .rounded, weight: .semibold))
@@ -230,33 +230,45 @@ struct ModernDashboardFixture: View {
 
     private func taskRow(_ record: NestVisibleRecord, completed: Bool) -> some View {
         let item = record.record.row.data
-        return Button { editing = record } label: {
-            HStack(alignment: .center, spacing: 12) {
-                Image(systemName: item.type == "event" ? "calendar" : completed ? "checkmark.circle.fill" : "circle")
-                    .font(.title2).foregroundStyle(accent)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(item.title).font(.body.weight(.medium))
-                        .foregroundStyle(.primary).strikethrough(completed && item.type == "task")
-                    Text([item.time, names[item.group]].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary)
-                    if record.status != .cloudCopy {
-                        Label(statusLabel(record.status), systemImage: record.status == .reviewNeeded ? "exclamationmark.triangle" : "internaldrive")
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
+        let blocked = busy || record.status == .reviewNeeded || record.status == .awaitingCloudRead
+        return HStack(alignment: .center, spacing: 8) {
+            if item.type == "task" {
+                Button { Task { await toggle(record, completed: !completed) } } label: {
+                    Image(systemName: completed ? "checkmark.circle.fill" : "circle")
+                        .font(.title2).foregroundStyle(accent)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
+                .buttonStyle(.plain)
+                .disabled(blocked)
+                .accessibilityLabel(completed ? "Отменить выполнение: " + item.title : "Выполнить: " + item.title)
+            } else {
+                Image(systemName: "calendar").font(.title2).foregroundStyle(accent)
+                    .frame(minWidth: 44, minHeight: 44).accessibilityHidden(true)
             }
-            .padding(14)
-            .frame(minHeight: 56)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 15))
-            .contentShape(Rectangle())
+            Button { editing = record } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(item.title).font(.body.weight(.medium))
+                            .foregroundStyle(.primary).strikethrough(completed && item.type == "task")
+                        Text([item.time, names[item.group]].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary)
+                        if record.status != .cloudCopy {
+                            Label(statusLabel(record.status), systemImage: record.status == .reviewNeeded ? "exclamationmark.triangle" : "internaldrive")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(blocked)
+            .accessibilityHint("Открыть редактор")
         }
-        .buttonStyle(.plain)
-        .disabled(busy || record.status == .reviewNeeded || record.status == .awaitingCloudRead)
-        .accessibilityValue(completed ? "Выполнено" : "")
+        .padding(10)
+        .frame(minHeight: 56)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 15))
     }
 
     private func empty(_ title: String, icon: String) -> some View {
@@ -307,6 +319,16 @@ struct ModernDashboardFixture: View {
         busy = true
         defer { busy = false }
         rows = try await workspace.saveEdit(of: record, title: title, notes: notes)
+    }
+
+    private func toggle(_ record: NestVisibleRecord, completed: Bool) async {
+        guard !busy, let workspace else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            rows = try await workspace.saveCompletion(of: record, completed: completed, day: day)
+            error = nil
+        } catch { self.error = error.localizedDescription }
     }
 
     private static func seed() throws -> Data {
