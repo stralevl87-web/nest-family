@@ -40,7 +40,8 @@ struct DemoReminderScreen: View {
                         }
                     }
                 }
-                Text("План строится по текущим демозадачам, но пока не отправляет их уведомления автоматически.").font(.caption).foregroundStyle(.secondary)
+                Button("Запланировать напоминания по демозадачам") { run { try await applyPlan() } }
+                Text("План пересчитывается при каждом нажатии. После редактирования задачи или выполнения через виджет обновите план. Настоящие семейные push-уведомления не меняются.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Напоминания")
@@ -85,6 +86,35 @@ struct DemoReminderScreen: View {
         center.removePendingNotificationRequests(withIdentifiers: ids)
         let delivered = await center.deliveredNotifications().map { $0.request.identifier }.filter { $0.hasPrefix(prefix) }
         center.removeDeliveredNotifications(withIdentifiers: delivered)
+    }
+    /// Manual reconciliation of the actual demo-task schedule, including
+    /// cancellation of completed/deleted tasks. Never touches other prefixes.
+    private func applyPlan() async throws {
+        let settings = await center.notificationSettings()
+        guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else {
+            throw NSError(domain: "NEST Demo", code: 1, userInfo: [NSLocalizedDescriptionKey: "Сначала разрешите уведомления."])
+        }
+        try await preview()
+        guard let plan else { throw NestCloudError.invalidResponse }
+        let planPrefix = prefix + "schedule:"
+        let current = await center.pendingNotificationRequests()
+        let others = current.filter { !$0.identifier.hasPrefix(planPrefix) }.count
+        let capacity = max(0, min(NestReminderPlanner.maxPending, 60 - others))
+        let desired = Array(plan.occurrences.prefix(capacity))
+        let keys = Set(desired.map { planPrefix + $0.id })
+        let obsolete = current.filter { $0.identifier.hasPrefix(planPrefix) && !keys.contains($0.identifier) }.map(\.identifier)
+        center.removePendingNotificationRequests(withIdentifiers: obsolete)
+        for item in desired {
+            let seconds = item.fireAt.timeIntervalSinceNow
+            guard seconds >= 1 else { center.removePendingNotificationRequests(withIdentifiers: [planPrefix + item.id]); continue }
+            let content = UNMutableNotificationContent()
+            content.title = "NEST · Демо"
+            content.body = item.title
+            content.sound = .default
+            let request = UNNotificationRequest(identifier: planPrefix + item.id, content: content,
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false))
+            try await center.add(request)
+        }
     }
     private func preview() async throws {
         let rows = try await SharedDemoWorkspace.access(publish: false) { try await $0.restore() }
