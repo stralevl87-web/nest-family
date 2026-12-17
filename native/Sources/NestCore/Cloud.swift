@@ -120,6 +120,40 @@ public struct NestCloud: Sendable {
         return data
     }
 
+    /// Obtain scope using the authenticated server, never an ID supplied by UI.
+    public func familyScope(token: String) async throws -> UUID {
+        guard !token.isEmpty else { throw NestCloudError.unauthorized }
+        let raw = try await request(path: "/rest/v1/rpc/nest_native_scope", body: [:], token: token)
+        return try JSONDecoder().decode(UUID.self, from: raw)
+    }
+
+    public func readScoped(family: UUID, token: String) async throws -> Data {
+        guard !token.isEmpty else { throw NestCloudError.unauthorized }
+        let raw = try await request(path: "/rest/v1/rpc/nest_native_read",
+            body: ["p_family": family.uuidString.lowercased()], token: token)
+        _ = try NestEditableRecord.decodeRead(raw)
+        return raw
+    }
+
+    // Not exposed to app code until the live write gate is deliberately enabled.
+    func writeScoped(_ operation: NestWriteRequest, family: UUID, token: String) async throws -> Data {
+        guard !token.isEmpty, operation.id == operation.id.lowercased(),
+              operation.base < 9_007_199_254_740_991 else { throw NestCloudError.invalidResponse }
+        let record = try NestEditableRecord(id: operation.id, revision: operation.base, payload: operation.originalPayload)
+        guard record.row.data.title.trimmingCharacters(in: .whitespacesAndNewlines).count <= 180 else {
+            throw NestCloudError.invalidResponse
+        }
+        var body = try operation.rpcBody()
+        guard body.last == 125 else { throw NestCloudError.invalidResponse }
+        body.removeLast()
+        body.append(Data(",\"p_family\":".utf8))
+        body.append(try JSONEncoder().encode(family.uuidString.lowercased()))
+        body.append(125)
+        let raw = try await request(path: "/rest/v1/rpc/nest_native_write", rawBody: body, token: token)
+        _ = try NestWriteResult.decode(raw, for: operation)
+        return raw
+    }
+
     func matchesProject(_ identity: NestAccountIdentity) -> Bool { root.host == identity.projectHost }
 
     public func read(token: String) async throws -> [NestRow] {
