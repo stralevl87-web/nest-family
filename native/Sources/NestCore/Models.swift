@@ -25,6 +25,7 @@ public struct NestItem: Codable, Sendable {
         case id, type, title, owner, date, time, notes, done, deleted, parent, priority, repeatUntil, completedDates
         case recurrence = "repeat"
     }
+    public var isImportant: Bool { type == "task" && priority == "high" }
     public var group: String { owner == "a" || owner == "d" ? owner! : "g" }
     public var isRecurring: Bool { ["daily","weekdays","weekly","biweekly","monthly","yearly"].contains(recurrence ?? "") && !(date ?? "").isEmpty }
     public func completed(on day: String) -> Bool { isRecurring ? (completedDates ?? []).contains(day) : done == true }
@@ -68,7 +69,22 @@ public enum NestCalendar {
     public static func agenda(_ rows: [NestRow], day: String, owner: String = "all", calendar c: Calendar = calendar()) -> [NestOccurrence] {
         rows.filter { $0.valid && ["task","event"].contains($0.data.type) && (owner == "all" || $0.data.group == owner) && occurs($0.data, on: day, calendar: c) }
             .map { NestOccurrence(row: $0, day: day) }
-            .sorted { ($0.row.data.time ?? "99:99", $0.row.data.title, $0.id) < ($1.row.data.time ?? "99:99", $1.row.data.title, $1.id) }
+            .sorted { precedes($0.row, completed: $0.row.data.type == "task" && $0.completed, $1.row, otherCompleted: $1.row.data.type == "task" && $1.completed) }
+    }
+
+    /// Active timed items retain chronological order; active untimed important
+    /// tasks precede ordinary ones. Completed tasks always follow active items.
+    public static func orderKey(time: String?, important: Bool, completed: Bool, title: String, id: String) -> (Int, String, Int, String, String) {
+        let clock = time ?? ""
+        let timed = clock.range(of: "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$", options: .regularExpression) != nil
+        return (completed ? 1 : 0, timed ? clock : "99:99", !timed && important ? 0 : 1, title.lowercased(), id)
+    }
+
+    public static func precedes(_ lhs: NestRow, completed: Bool, _ rhs: NestRow, otherCompleted: Bool) -> Bool {
+        let a = lhs.data, b = rhs.data
+        return orderKey(time: a.time, important: a.isImportant, completed: completed, title: a.title, id: lhs.id)
+             < orderKey(time: b.time, important: b.isImportant, completed: otherCompleted, title: b.title, id: rhs.id)
+
     }
 }
 public struct WidgetSnapshot: Codable, Sendable {
