@@ -71,7 +71,9 @@ public actor NestLocalWorkspace {
         guard !busy else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
-        return try await NestWorkspaceBackup(identity: identity, snapshot: snapshots.load(), outbox: outbox.load())
+        let snapshot = try await snapshots.load()
+        let queue = try await outbox.load()
+        return try NestWorkspaceBackup(identity: identity, snapshot: snapshot, outbox: queue)
     }
 
     /// Inject a validated read response; no live transport here.
