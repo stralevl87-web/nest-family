@@ -48,4 +48,14 @@ final class ExpenseMathTests: XCTestCase {
         XCTAssertEqual(try NestExpenseMath.budget(limit: 300000, spent: 350000, upcoming: 0).free, -50000)
         XCTAssertThrowsError(try NestExpenseMath.add(Int64.max, 1))
     }
+
+    func testMoneyInputExactAndRejectsAmbiguousValues() throws {
+        XCTAssertEqual(try NestExpenseInput.minor("86,40", currency: "BYN"), 8640)
+        XCTAssertEqual(try NestExpenseInput.minor("0.1", currency: "USD"), 10)
+        XCTAssertEqual(NestExpenseInput.decimalString(-8640), "-86.40")
+        for text in ["0", "-1", "1.234", "1,2.3", "1e3", "999999999999999999999999"] {
+            XCTAssertThrowsError(try NestExpenseInput.minor(text, currency: "BYN"))
+        }
+        XCTAssertThrowsError(try NestExpenseInput.minor("1", currency: "JPY"))
+    }
 }
