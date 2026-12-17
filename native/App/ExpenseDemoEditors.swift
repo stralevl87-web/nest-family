@@ -95,7 +95,7 @@ struct ExpenseDemoEditor: View {
                 .navigationTitle(existing == nil ? "Новый расход" : "Изменить расход").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
         }
-        .tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone)
+        .tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU"))
         .interactiveDismissDisabled(saving)
         .task { if existing == nil { focused = true } }
     }
@@ -176,7 +176,7 @@ struct ExpenseDemoRuleEditor: View {
             }.scrollContentBackground(.hidden).background(NestTheme.background)
                 .navigationTitle("Регулярный расход").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
-        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).interactiveDismissDisabled(saving)
+        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(saving)
     }
     private func save() {
         guard !saving else { return }; saving = true
