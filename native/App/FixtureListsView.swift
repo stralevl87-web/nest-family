@@ -103,7 +103,7 @@ struct FixtureListsView: View {
 }
 
 @MainActor
-private struct FixtureRenameView: View {
+struct FixtureRenameView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var title: String
     @State private var saving = false
