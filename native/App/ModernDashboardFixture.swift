@@ -27,6 +27,7 @@ struct ModernDashboardFixture: View {
     @State private var error: String?
     @State private var editing: NestVisibleRecord?
     @State private var creating = false
+    @State private var creatingUndated = false
     @State private var extrasRecord: NestVisibleRecord?
     @State private var deleting: NestVisibleRecord?
     @State private var listEditing: NestVisibleRecord?
@@ -58,14 +59,20 @@ struct ModernDashboardFixture: View {
                 .tabItem { Label("День", systemImage: "sun.max") }.tag(0)
             NavigationStack { calendar }
                 .tabItem { Label("Календарь", systemImage: "calendar") }.tag(1)
-            NavigationStack { backlog }
-                .tabItem { Label("Без срока", systemImage: "tray") }.tag(2)
+            if family != nil {
+                NavigationStack { backlog }
+                    .tabItem { Label("Без срока", systemImage: "tray") }.tag(2)
+            }
             NavigationStack {
                 FixtureListsView(rows: rows, busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 })
                     .toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
             }.tabItem { Label("Списки", systemImage: "list.bullet") }.tag(4)
+            if family == nil {
+                NavigationStack { ExpenseDemoScreen() }
+                    .tabItem { Label("Расходы", systemImage: "wallet.bifold") }.tag(5)
+            }
             NavigationStack { settings }
-                .tabItem { Label("Настройки", systemImage: "gearshape") }.tag(3)
+                .tabItem { Label(family == nil ? "Ещё" : "Настройки", systemImage: "gearshape") }.tag(3)
         }
         .tint(accent)
         .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
@@ -114,7 +121,7 @@ struct ModernDashboardFixture: View {
             }
         }
         .sheet(isPresented: $creating) {
-            ExpandedFixtureEditor(record: nil, defaultOwner: owner, defaultDate: tab == 2 ? "" : day) { type, fields in
+            ExpandedFixtureEditor(record: nil, defaultOwner: owner, defaultDate: creatingUndated ? "" : day) { type, fields in
                 try await save(nil, type: type, fields: fields)
             }
         }
@@ -141,7 +148,7 @@ struct ModernDashboardFixture: View {
     }
 
     private var addButton: some View {
-        Button { creating = true } label: {
+        Button { creatingUndated = false; creating = true } label: {
             Image(systemName: "plus").font(.headline).frame(minWidth: 44, minHeight: 44)
         }.accessibilityLabel("Добавить задачу или событие")
             .disabled(!ready || busy)
@@ -195,6 +202,18 @@ struct ModernDashboardFixture: View {
             VStack(alignment: .leading, spacing: 20) {
                 dateStrip
                 familyFilter
+                if family == nil {
+                    NavigationLink {
+                        backlog
+                    } label: {
+                        HStack {
+                            Label("Без срока", systemImage: "tray")
+                            Spacer()
+                            Text("\(undated.count)").monospacedDigit().foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                        }.padding(10).background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                    }.buttonStyle(.plain)
+                }
                 summary
                 if ready { dayContent }
                 notice
@@ -329,7 +348,11 @@ struct ModernDashboardFixture: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { searchButton }
-            ToolbarItem(placement: .topBarTrailing) { addButton }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { creatingUndated = true; creating = true } label: {
+                    Image(systemName: "plus").font(.headline).frame(minWidth: 44, minHeight: 44)
+                }.accessibilityLabel("Добавить задачу без срока").disabled(!ready || busy)
+            }
         }
     }
 
