@@ -228,7 +228,7 @@ import Network
 private final class NestDemoLaunchDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let args = ProcessInfo.processInfo.arguments
-        let enabled = !args.contains("--normal-mode") && !args.contains("--offline-edit-fixture") &&
+        let enabled = !args.contains("--family-preview") && !args.contains("--normal-mode") && !args.contains("--offline-edit-fixture") &&
             (args.contains("--modern-ui-fixture") || UserDefaults.standard.bool(forKey: "nest.debug.modern-demo-enabled"))
         if enabled {
             DemoPhoneCompanion.shared.activate()
@@ -244,12 +244,14 @@ private final class NestDemoLaunchDelegate: NSObject, UIApplicationDelegate {
     @UIApplicationDelegateAdaptor(NestDemoLaunchDelegate.self) private var demoLaunchDelegate
     private let modernDemo: Bool
     private let offlineDemo: Bool
+    private let familyPreview: Bool
     init() {
         let args = ProcessInfo.processInfo.arguments
         let defaults = UserDefaults.standard
         let key = "nest.debug.modern-demo-enabled"
         offlineDemo = args.contains("--offline-edit-fixture")
-        if args.contains("--normal-mode") || offlineDemo {
+        familyPreview = args.contains("--family-preview")
+        if args.contains("--normal-mode") || offlineDemo || familyPreview {
             defaults.removeObject(forKey: key)
             UserDefaults(suiteName: WidgetSnapshot.group)?.removeObject(forKey: "nest-demo-widget-summary-v1")
             UserDefaults(suiteName: WidgetSnapshot.group)?.removeObject(forKey: "nest-demo-workspace-enabled-v1")
@@ -264,7 +266,9 @@ private final class NestDemoLaunchDelegate: NSObject, UIApplicationDelegate {
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if modernDemo {
+            if familyPreview {
+                ScopedFamilyPreview()
+            } else if modernDemo {
                 ModernDashboardFixture()
             } else if offlineDemo {
                 OfflineEditFixture()
