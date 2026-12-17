@@ -110,7 +110,7 @@ public struct NestCloud: Sendable {
     /// by the production app until the account/household integration is reviewed.
     func writeRaw(_ operation: NestWriteRequest, token: String) async throws -> Data {
         guard !token.isEmpty, operation.id == operation.id.lowercased(),
-              operation.base < 9_007_199_254_740_991 else { throw NestCloudError.invalidResponse }
+              Int64(operation.base) < 9_007_199_254_740_991 else { throw NestCloudError.invalidResponse }
         let record = try NestEditableRecord(id: operation.id, revision: operation.base, payload: operation.originalPayload)
         guard record.row.data.title.trimmingCharacters(in: .whitespacesAndNewlines).count <= 180 else {
             throw NestCloudError.invalidResponse
@@ -138,7 +138,7 @@ public struct NestCloud: Sendable {
     // Not exposed to app code until the live write gate is deliberately enabled.
     func writeScoped(_ operation: NestWriteRequest, family: UUID, token: String) async throws -> Data {
         guard !token.isEmpty, operation.id == operation.id.lowercased(),
-              operation.base < 9_007_199_254_740_991 else { throw NestCloudError.invalidResponse }
+              Int64(operation.base) < 9_007_199_254_740_991 else { throw NestCloudError.invalidResponse }
         let record = try NestEditableRecord(id: operation.id, revision: operation.base, payload: operation.originalPayload)
         guard record.row.data.title.trimmingCharacters(in: .whitespacesAndNewlines).count <= 180 else {
             throw NestCloudError.invalidResponse
