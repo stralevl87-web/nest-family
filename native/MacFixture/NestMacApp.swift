@@ -4,7 +4,7 @@ import NestCore
 @main
 struct NestMacApp: App {
     var body: some Scene {
-        WindowGroup("NEST · Демо") { MacDashboard() }
+        Window("NEST · Демо", id: "main") { MacDashboard() }
             .defaultSize(width: 900, height: 620)
     }
 }
