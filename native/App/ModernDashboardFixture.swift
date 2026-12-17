@@ -39,7 +39,7 @@ struct ModernDashboardFixture: View {
             let item = $0.record.row.data
             return item.type == "task" && item.deleted != true &&
                 (item.date ?? "").isEmpty && (owner == "all" || item.group == owner)
-        }.sorted { $0.record.row.data.title < $1.record.row.data.title }
+        }.sorted { NestCalendar.precedes($0.record.row, completed: $0.record.row.data.done == true, $1.record.row, otherCompleted: $1.record.row.data.done == true) }
     }
 
     var body: some View {
@@ -222,27 +222,33 @@ struct ModernDashboardFixture: View {
     }
 
     private var dayContent: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("События").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                if events.isEmpty { empty("Нет событий", icon: "calendar") }
-                else {
-                    ForEach(events) { item in occurrenceRow(item) }
+        let timed = agenda.filter { NestCalendar.hasTime($0.row.data.time) && ($0.row.data.type == "event" || !$0.completed) }
+        let allDay = events.filter { !NestCalendar.hasTime($0.row.data.time) }
+        let untimed = tasks.filter { !$0.completed && !NestCalendar.hasTime($0.row.data.time) }
+        return VStack(alignment: .leading, spacing: 18) {
+            if !timed.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("По времени").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    ForEach(timed) { occurrenceRow($0) }
+                }
+            }
+            if !allDay.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("События на весь день").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    ForEach(allDay) { occurrenceRow($0) }
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("Задачи").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Задачи без времени").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Text("\(tasks.count - done)").font(.subheadline).foregroundStyle(.secondary)
+                    Text("\(untimed.count)").font(.subheadline).foregroundStyle(.secondary)
                 }
-                if tasks.filter({ !$0.completed }).isEmpty {
-                    empty("Нет незавершённых задач", icon: "checkmark.seal")
-                }
-                ForEach(tasks.filter { !$0.completed }) { item in occurrenceRow(item) }
+                if untimed.isEmpty { empty("Нет задач без времени", icon: "checkmark.seal") }
+                ForEach(untimed) { occurrenceRow($0) }
                 if done > 0 {
                     DisclosureGroup("Выполненные · \(done)", isExpanded: $showCompleted) {
-                        ForEach(tasks.filter(\.completed)) { item in occurrenceRow(item) }
+                        ForEach(tasks.filter(\.completed)) { occurrenceRow($0) }
                     }
                     .padding(12)
                     .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
@@ -366,10 +372,13 @@ struct ModernDashboardFixture: View {
             Button { editing = record } label: {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(item.title).font(.body.weight(.medium))
+                        Text(item.title).font(.body.weight(item.isImportant && !completed ? .semibold : .medium))
                             .foregroundStyle(.primary).strikethrough(completed && item.type == "task")
                         Text([item.time, names[item.group]].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.subheadline).foregroundStyle(Color.primary.opacity(0.78))
+                        if item.isImportant && !completed {
+                            Label("Важно", systemImage: "flag.fill").font(.caption.weight(.medium)).foregroundStyle(Color.orange)
+                        }
                         if record.status != .cloudCopy {
                             Label(statusLabel(record.status), systemImage: record.status == .reviewNeeded ? "exclamationmark.triangle" : "internaldrive")
                                 .font(.caption).foregroundStyle(Color.primary.opacity(0.78))
@@ -395,6 +404,11 @@ struct ModernDashboardFixture: View {
         .padding(10)
         .frame(minHeight: 56)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 15))
+        .overlay(alignment: .leading) {
+            if item.isImportant && !completed {
+                Capsule().fill(Color.orange).frame(width: 3).padding(.vertical, 12).accessibilityHidden(true)
+            }
+        }
     }
 
     private func empty(_ title: String, icon: String) -> some View {
