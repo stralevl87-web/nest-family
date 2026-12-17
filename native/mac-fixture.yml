@@ -1,0 +1,25 @@
+name: NESTMacFixture
+options:
+  deploymentTarget:
+    macOS: "14.0"
+packages:
+  NestCore:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: 5.0
+    MARKETING_VERSION: 1.1.0
+    CURRENT_PROJECT_VERSION: 1
+targets:
+  NESTMacFixture:
+    type: application
+    platform: macOS
+    sources: [MacFixture]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.stralevl87.nest.macfixture
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: NEST Demo
+        ENABLE_APP_SANDBOX: YES
+    dependencies:
+      - package: NestCore
