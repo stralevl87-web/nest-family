@@ -9,7 +9,7 @@ public struct NestWriteRequest: Sendable {
     private let payload: Data
 
     public init(id: String, base: Int, nonce: UUID = UUID(), payload: Data) throws {
-        guard UUID(uuidString: id) != nil, base >= 0, base <= 9_007_199_254_740_991,
+        guard UUID(uuidString: id) != nil, base >= 0, Int64(base) <= 9_007_199_254_740_991,
               payload.count <= 23_000,
               let object = try JSONSerialization.jsonObject(with: payload) as? [String: Any],
               object["id"] as? String == id,
@@ -56,12 +56,12 @@ public enum NestWriteResult: Sendable {
         }
         guard data.count <= 48_000 else { throw NestCloudError.invalidResponse }
         let reply = try JSONDecoder().decode(Reply.self, from: data)
-        guard reply.rev >= 0, reply.rev <= 9_007_199_254_740_991 else {
+        guard reply.rev >= 0, Int64(reply.rev) <= 9_007_199_254_740_991 else {
             throw NestCloudError.invalidResponse
         }
         if !reply.conflict {
             // Deployed nest_write increments exactly once, including nonce replay.
-            guard reply.rev == request.base + 1 else { throw NestCloudError.invalidResponse }
+            guard Int64(reply.rev) == Int64(request.base) + 1 else { throw NestCloudError.invalidResponse }
             return .accepted(revision: reply.rev)
         }
         guard reply.rev != request.base else { throw NestCloudError.invalidResponse }
