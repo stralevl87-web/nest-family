@@ -135,6 +135,13 @@ import Network
         guard generation == g, let value = stored else { throw CancellationError() }
         let next = try await api.refresh(refreshToken: value.session.refreshToken)
         guard generation == g else { throw CancellationError() }
+        // An unexpected account change must never reuse the prior cache scope.
+        if let oldID = value.session.user?.id {
+            guard let newID = next.user?.id,
+                  let prior = UUID(uuidString: oldID), UUID(uuidString: newID) == prior else {
+                throw NestCloudError.sessionRejected
+            }
+        }
         // Save the rotated token before starting any further network operation.
         persist(NestStoredSession(session: next, cacheScope: value.cacheScope ?? UUID()))
     }
