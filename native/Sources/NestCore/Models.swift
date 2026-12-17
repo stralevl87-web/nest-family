@@ -74,9 +74,13 @@ public enum NestCalendar {
 
     /// Active timed items retain chronological order; active untimed important
     /// tasks precede ordinary ones. Completed tasks always follow active items.
+    public static func hasTime(_ time: String?) -> Bool {
+        (time ?? "").range(of: "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$", options: .regularExpression) != nil
+    }
+
     public static func orderKey(time: String?, important: Bool, completed: Bool, title: String, id: String) -> (Int, String, Int, String, String) {
         let clock = time ?? ""
-        let timed = clock.range(of: "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$", options: .regularExpression) != nil
+        let timed = hasTime(time)
         return (completed ? 1 : 0, timed ? clock : "99:99", !timed && important ? 0 : 1, title.lowercased(), id)
     }
 
