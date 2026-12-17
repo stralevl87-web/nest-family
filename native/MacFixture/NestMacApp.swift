@@ -19,6 +19,7 @@ private struct MacDashboard: View {
     @State private var page: String? = "today"
     @State private var title = ""
     @State private var newOwner = "g"
+    @State private var important = false
     @State private var query = ""
     @State private var busy = false
     @State private var error: String?
@@ -37,7 +38,7 @@ private struct MacDashboard: View {
                 let item = row.record.row.data
                 return item.type == "task" && item.deleted != true && (item.date ?? "").isEmpty &&
                     (owner == "all" || owner == item.group)
-            }
+            }.sorted { NestCalendar.precedes($0.record.row, completed: $0.record.row.data.done == true, $1.record.row, otherCompleted: $1.record.row.data.done == true) }
         }
         let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
         return agenda.compactMap { byID[$0.row.id] }
@@ -76,6 +77,7 @@ private struct MacDashboard: View {
                         Picker("Для кого", selection: $newOwner) {
                             ForEach(["a","d","g"], id: \.self) { key in Text(names[key] ?? key).tag(key) }
                         }.labelsHidden()
+                        Toggle("Важно", isOn: $important)
                         Button("Добавить") { add() }.disabled(busy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
@@ -92,10 +94,20 @@ private struct MacDashboard: View {
                                 }.buttonStyle(.borderless).disabled(busy)
                             }
                             VStack(alignment: .leading) {
-                                Text(item.title)
-                                Text(names[item.group] ?? item.group).font(.caption).foregroundStyle(.secondary)
+                                Text(item.title).fontWeight(item.isImportant && !item.completed(on: dateKey) ? .semibold : .regular)
+                                Text([item.time, names[item.group]].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
+                            if page != "trash" && item.type == "task" {
+                                Button {
+                                    perform { active in
+                                        var fields = try NestTaskFields(record: row.record)
+                                        fields.priority = item.isImportant ? "normal" : "high"
+                                        return try await active.saveFields(of: row, fields: fields)
+                                    }
+                                } label: { Image(systemName: item.isImportant ? "flag.fill" : "flag").foregroundStyle(item.isImportant ? Color.orange : Color.secondary) }
+                                .buttonStyle(.borderless).disabled(busy).help(item.isImportant ? "Снять важность" : "Отметить важным")
+                            }
                             if page == "trash" {
                                 Button("Восстановить") { perform { try await $0.setDeleted(of: row, deleted: false) } }.disabled(busy)
                             } else {
@@ -140,10 +152,11 @@ private struct MacDashboard: View {
     private func add() {
         let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
-        let fields = NestTaskFields(title: value, owner: newOwner, date: page == "undated" ? "" : dateKey)
+        let fields = NestTaskFields(title: value, owner: newOwner, date: page == "undated" ? "" : dateKey, priority: important ? "high" : "normal")
         perform { active in
             let next = try await active.createTask(type: "task", fields: fields)
             title = ""
+            important = false
             return next
         }
     }
