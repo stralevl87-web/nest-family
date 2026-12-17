@@ -62,6 +62,7 @@ struct ModernDashboardFixture: View {
                 .tabItem { Label("Без срока", systemImage: "tray") }.tag(2)
             NavigationStack {
                 FixtureListsView(rows: rows, busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 })
+                    .toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
             }.tabItem { Label("Списки", systemImage: "list.bullet") }.tag(4)
             NavigationStack { settings }
                 .tabItem { Label("Настройки", systemImage: "gearshape") }.tag(3)
@@ -117,6 +118,26 @@ struct ModernDashboardFixture: View {
                 try await save(nil, type: type, fields: fields)
             }
         }
+    }
+
+    private var searchButton: some View {
+        NavigationLink {
+            searchPage
+        } label: {
+            Image(systemName: "magnifyingglass")
+                .font(.headline)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("Поиск по всем делам")
+        .disabled(!ready || busy)
+    }
+
+    private var searchPage: some View {
+        FixtureSearchView(rows: rows, open: { record in
+            guard ready, !busy else { return }
+            if ["list","entry"].contains(record.record.row.data.type) { listEditing = record }
+            else { editing = record }
+        })
     }
 
     private var addButton: some View {
@@ -183,6 +204,7 @@ struct ModernDashboardFixture: View {
         .navigationTitle("Мой день")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) { searchButton }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Сегодня") { selectedDate = Date() }
             }
@@ -283,7 +305,10 @@ struct ModernDashboardFixture: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Календарь")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { addButton } }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) { searchButton }
+            ToolbarItem(placement: .topBarTrailing) { addButton }
+        }
     }
 
     private var backlog: some View {
@@ -302,7 +327,10 @@ struct ModernDashboardFixture: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Без срока")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { addButton } }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) { searchButton }
+            ToolbarItem(placement: .topBarTrailing) { addButton }
+        }
     }
 
     private var settings: some View {
@@ -351,13 +379,7 @@ struct ModernDashboardFixture: View {
                 }
             }
             Section("Данные") {
-                NavigationLink("Поиск по всем делам") {
-                    FixtureSearchView(rows: rows, open: { record in
-                        guard ready, !busy else { return }
-                        if ["list","entry"].contains(record.record.row.data.type) { listEditing = record }
-                        else { editing = record }
-                    })
-                }
+                NavigationLink("Поиск по всем делам") { searchPage }
                 NavigationLink {
                     FixtureTrashView(rows: rows, busy: busy || !ready, restore: { try await setDeleted($0, deleted: false) })
                 } label: {
