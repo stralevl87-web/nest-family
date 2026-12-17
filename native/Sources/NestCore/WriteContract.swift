@@ -54,12 +54,14 @@ public enum NestWriteResult: Sendable {
             let rev: Int
             let item: NestItem?
         }
+        guard data.count <= 48_000 else { throw NestCloudError.invalidResponse }
         let reply = try JSONDecoder().decode(Reply.self, from: data)
         guard reply.rev >= 0, reply.rev <= 9_007_199_254_740_991 else {
             throw NestCloudError.invalidResponse
         }
         if !reply.conflict {
-            guard reply.rev > request.base else { throw NestCloudError.invalidResponse }
+            // Deployed nest_write increments exactly once, including nonce replay.
+            guard reply.rev == request.base + 1 else { throw NestCloudError.invalidResponse }
             return .accepted(revision: reply.rev)
         }
         guard reply.rev != request.base else { throw NestCloudError.invalidResponse }
