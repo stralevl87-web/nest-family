@@ -27,7 +27,7 @@ struct FixtureSearchView: View {
                     Text("Списки").tag("list")
                     Text("Пункты списков").tag("entry")
                 }
-            }
+            }.listRowBackground(NestTheme.surface)
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("Введите часть названия или заметки. Поиск работает без интернета.").foregroundStyle(.secondary)
             } else {
@@ -42,9 +42,9 @@ struct FixtureSearchView: View {
                             }
                         }.disabled(row.status == .reviewNeeded || row.status == .awaitingCloudRead)
                     }
-                }
+                }.listRowBackground(NestTheme.surface)
             }
-        }.navigationTitle("Поиск")
+        }.scrollContentBackground(.hidden).background(NestTheme.background).navigationTitle("Поиск")
     }
 }
 #endif
