@@ -34,10 +34,12 @@ public enum NestReminderPlanner {
         guard ["a","d"].contains(person), (1...14).contains(horizonDays) else {
             throw NestCloudError.invalidResponse
         }
+        let allowLocal: Bool
         switch delivery {
         case .existingWebPush, .unavailable:
             return NestReminderPlan(occurrences: [], omittedCount: 0)
-        case .isolatedFixture, .nativeOnlyConfirmed: break
+        case .isolatedFixture: allowLocal = true
+        case .nativeOnlyConfirmed: allowLocal = false
         }
         guard Set(records.map { $0.row.id }).count == records.count else {
             throw NestCloudError.duplicateIDs
@@ -46,7 +48,7 @@ public enum NestReminderPlanner {
         let end = now.addingTimeInterval(Double(horizonDays) * 86400)
         for record in records {
             let item = record.row.data
-            guard record.baseRevision > 0, item.deleted != true,
+            guard (allowLocal || record.baseRevision > 0), item.deleted != true,
                   ["task","event"].contains(item.type),
                   item.group == person || item.group == "g" else { continue }
             let extras = try NestTaskExtras(record: record)
