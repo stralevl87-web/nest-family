@@ -19,6 +19,7 @@ struct ModernDashboardFixture: View {
     @State private var creating = false
     @State private var extrasRecord: NestVisibleRecord?
     @State private var deleting: NestVisibleRecord?
+    @State private var listEditing: NestVisibleRecord?
     @AppStorage("nest.modern.fixture.appearance") private var appearance = 0
     @State private var ready = false
     @Environment(\.scenePhase) private var scenePhase
@@ -89,6 +90,11 @@ struct ModernDashboardFixture: View {
         .sheet(item: $editing) { record in
             ExpandedFixtureEditor(record: record, defaultOwner: owner, defaultDate: day) { type, fields in
                 try await save(record, type: type, fields: fields)
+            }
+        }
+        .sheet(item: $listEditing) { record in
+            FixtureRenameView(initial: record.record.row.data.title) { title in
+                try await updateList(record, title, nil)
             }
         }
         .sheet(item: $extrasRecord) { record in
@@ -305,6 +311,13 @@ struct ModernDashboardFixture: View {
                 NavigationLink("Локальные уведомления") { DemoReminderScreen() }
             }
             Section("Данные") {
+                NavigationLink("Поиск по всем делам") {
+                    FixtureSearchView(rows: rows, open: { record in
+                        guard ready, !busy else { return }
+                        if ["list","entry"].contains(record.record.row.data.type) { listEditing = record }
+                        else { editing = record }
+                    })
+                }
                 NavigationLink {
                     FixtureTrashView(rows: rows, busy: busy || !ready, restore: { try await setDeleted($0, deleted: false) })
                 } label: {
