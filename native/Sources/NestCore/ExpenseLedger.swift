@@ -24,6 +24,9 @@ public struct NestExpenseLedger: Codable, Equatable, Sendable {
     public fileprivate(set) var deleted: Set<UUID> = []
     public fileprivate(set) var budgets: [NestExpenseBudget] = []
     public fileprivate(set) var coverageStart: String?
+    // Optional for backwards-compatible decoding of the initial demo ledger.
+    public fileprivate(set) var favoriteIDs: Set<UUID>?
+    public var favorites: [NestExpense] { active.filter { (favoriteIDs ?? []).contains($0.id) && $0.minor > 0 } }
     public init() {}
     public var active: [NestExpense] { expenses.filter { !deleted.contains($0.id) } }
 
@@ -74,7 +77,9 @@ public struct NestExpenseLedger: Codable, Equatable, Sendable {
                       Self.validKey(key, ruleIDs: ruleIDs) else { throw NestExpenseLedgerError.invalidState }
             }
         }
-        guard deleted.isSubset(of: Set(byID.keys)), skipped.allSatisfy({ Self.validKey($0, ruleIDs: ruleIDs) })
+        guard (favoriteIDs ?? []).count <= 100,
+              (favoriteIDs ?? []).allSatisfy({ (byID[$0]?.minor ?? 0) > 0 }),
+              deleted.isSubset(of: Set(byID.keys)), skipped.allSatisfy({ Self.validKey($0, ruleIDs: ruleIDs) })
         else { throw NestExpenseLedgerError.invalidState }
         var refunds: [UUID:Int64] = [:]
         for row in active where row.minor < 0 {
@@ -147,6 +152,26 @@ public actor NestExpenseStore {
         var next = value
         if deleted { next.deleted.insert(id) } else { next.deleted.remove(id) }
         try commit(next)
+    }
+    public func setFavorite(_ id: UUID, enabled: Bool) throws {
+        guard value.active.contains(where: { $0.id == id && $0.minor > 0 }) else { throw NestExpenseLedgerError.missing }
+        var next = value; var ids = next.favoriteIDs ?? []
+        if enabled { ids.insert(id) } else { ids.remove(id) }
+        next.favoriteIDs = ids; try commit(next)
+    }
+    /// Repeat a saved ordinary purchase, not its recurring or refund identity.
+    @discardableResult public func repeatFavorite(_ id: UUID, day: String) throws -> UUID {
+        guard let item = value.favorites.first(where: { $0.id == id }) else { throw NestExpenseLedgerError.missing }
+        let row = try NestExpense(day: day, minor: item.minor, currency: item.currency, category: item.category,
+                                  owner: item.owner, payer: item.payer, note: item.note, exceptional: item.exceptional)
+        try add(row); return row.id
+    }
+    public func refund(_ id: UUID, minor: Int64, day: String) throws {
+        guard minor > 0, let item = value.active.first(where: { $0.id == id && $0.minor > 0 })
+        else { throw NestExpenseLedgerError.invalidState }
+        let row = try NestExpense(day: day, minor: -minor, currency: item.currency, category: item.category,
+                                  owner: item.owner, payer: item.payer, note: item.note, exceptional: item.exceptional, refundOf: id)
+        try add(row)
     }
     public func addRule(_ rule: NestExpenseRule) throws {
         var next = value; next.rules.append(rule); try commit(next)
