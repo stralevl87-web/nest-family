@@ -116,6 +116,15 @@ public struct NestEditableRecord: Sendable {
         return try NestWriteRequest(id: row.id, base: baseRevision, payload: updated)
     }
 
+    /// Match the PWA tombstone contract. Preserve all other fields, including
+    /// recurrence and completed dates. No hard delete, cascade or new ID.
+    public func setDeleted(_ deleted: Bool) throws -> NestWriteRequest {
+        guard ["task", "event", "list", "entry"].contains(row.data.type),
+              (row.data.deleted == true) != deleted else { throw NestCloudError.invalidResponse }
+        return try NestWriteRequest(id: row.id, base: baseRevision,
+            payload: NestRawJSON.replacing(payload, fields: ["deleted": try JSONEncoder().encode(deleted)]))
+    }
+
     public func setCompleted(_ completed: Bool, on day: String) throws -> NestWriteRequest {
         guard row.data.type == "task", row.data.deleted != true,
               NestCalendar.date(day) != nil else { throw NestCloudError.invalidResponse }
