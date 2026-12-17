@@ -272,3 +272,8 @@ Resume from this file if a development chat is interrupted.
 
 ## Physical linked compilation confirmed
 - User terminal confirms fast-forward e8b6fd4..d89281c followed by BUILD SUCCEEDED for xcodebuild -project NESTLinked.xcodeproj -scheme NEST -configuration Debug -destination generic/platform=iOS -derivedDataPath .build-linked-check CODE_SIGNING_ALLOWED=NO build on Dec 17, 2026. Previous arm64_32 literal overflow resolved. This is unsigned compilation only; physical signed installation, embedded watch discovery, WatchConnectivity and widget actions still require verification. Keep current generated project/signing, open only NESTLinked using open -F -a Xcode; no regeneration or production change. Diana last.
+
+## Expenses and softened theme — approved direction
+- Physical Watch Series 7/watchOS 26.6.1 not discovered by Device Hub on paired iOS 27.2.1; user elected to defer physical Watch. No more pairing resets. Keep successful linked compile baseline.
+- User approved compact expense module including optional budget, automatic recurring expenses, quick entry, all period summaries, calendar, tables, averages, favorites/refunds/exceptional expenses. See EXPENSES_PLAN.md. Added pure expense arithmetic model and four test methods (not executed); recurrence, durable storage, UI and cloud remain pending. No production changes.
+- Added adaptive sage dark palette to main modern iPhone dashboard; light palette retained; full visual and compile verification pending. New App/NestTheme.swift requires project regeneration before next UI build; preserve signing/backup. Test pure core first with swift test. Diana live sync remains last.
