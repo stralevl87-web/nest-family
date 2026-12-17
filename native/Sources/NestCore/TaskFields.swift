@@ -45,6 +45,7 @@ public struct NestTaskFields: Equatable, Sendable {
               repeatUntil.isEmpty || NestCalendar.date(repeatUntil) != nil,
               Self.validTime(time), Self.validTime(end),
               type != "event" || !date.isEmpty,
+              time.isEmpty || !date.isEmpty,
               recurrence == "none" || !date.isEmpty,
               recurrence != "none" || repeatUntil.isEmpty,
               repeatUntil.isEmpty || repeatUntil >= date,
@@ -57,7 +58,7 @@ public struct NestTaskFields: Equatable, Sendable {
             "notes": notes, "owner": owner, "date": date,
             "repeat": recurrence, "repeatUntil": repeatUntil]
         if type == "event" { result["time"] = time; result["end"] = end }
-        else { result["priority"] = priority }
+        else { result["priority"] = priority; result["time"] = time }
         return result
     }
 
