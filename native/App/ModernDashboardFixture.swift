@@ -75,6 +75,7 @@ struct ModernDashboardFixture: View {
                 .tabItem { Label(family == nil ? "Ещё" : "Настройки", systemImage: "gearshape") }.tag(3)
         }
         .tint(accent)
+        .environment(\.locale, Locale(identifier: "ru_RU"))
         .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
         .task {
             await load()
@@ -96,7 +97,7 @@ struct ModernDashboardFixture: View {
             selectedDate = Date()
             tab = 0
         }
-        .confirmationDialog(deleting?.record.row.data.isRecurring == true ? "Переместить всю повторяющуюся серию в корзину?" : "Переместить в корзину?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { record in
+        .alert(deleting?.record.row.data.isRecurring == true ? "Переместить всю повторяющуюся серию в корзину?" : "Переместить в корзину?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { record in
             Button("В корзину", role: .destructive) {
                 Task {
                     do { try await setDeleted(record, deleted: true) }
@@ -363,14 +364,14 @@ struct ModernDashboardFixture: View {
                 Text(companion.diagnostic).font(.footnote)
                 Text(companion.requestStatus).font(.footnote)
                 Button("Проверить связь") { companion.activate() }
-            }
+            }.listRowBackground(NestTheme.surface)
             Section("Виджеты и устройства") {
                 NavigationLink("Установка и диагностика") { DeviceAcceptanceScreen() }
-            }
+            }.listRowBackground(NestTheme.surface)
             Section("Интерактивный виджет") {
                 NavigationLink("Тест виджета") { DemoActionScreen() }
                 Text("Виджет «NEST · Задачи» использует текущие дела деморежима. Старый тест остаётся отдельным.").font(.footnote)
-            }
+            }.listRowBackground(NestTheme.surface)
             }
             Section("Оформление") {
                 Picker("Тема", selection: $appearance) {
@@ -378,14 +379,14 @@ struct ModernDashboardFixture: View {
                     Text("Светлая").tag(1)
                     Text("Тёмная").tag(2)
                 }
-            }
+            }.listRowBackground(NestTheme.surface)
             if family == nil {
             Section("Напоминания") {
                 NavigationLink("Локальные уведомления") { DemoReminderScreen() }
-            }
+            }.listRowBackground(NestTheme.surface)
             Section("Синхронизация") {
                 NavigationLink("Тест двух устройств") { DemoSyncScreen() }
-            }
+            }.listRowBackground(NestTheme.surface)
             } else {
                 Section("Семейная синхронизация") {
                     Text(familyStatus).font(.footnote)
@@ -402,7 +403,7 @@ struct ModernDashboardFixture: View {
                         }
                     }
                     Text("Автоматическая запись пока отключена. Реальные данные не передаются в тестовые виджеты и часы.").font(.caption)
-                }
+                }.listRowBackground(NestTheme.surface)
             }
             Section("Данные") {
                 NavigationLink("Поиск по всем делам") { searchPage }
@@ -422,8 +423,8 @@ struct ModernDashboardFixture: View {
                 }
                 if let exit { Button("Вернуться к тестам") { exit() }.disabled(busy) }
                 Button("Перечитать локальные данные") { Task { await load() } }.disabled(busy)
-            }
-        }.navigationTitle("Настройки")
+            }.listRowBackground(NestTheme.surface)
+        }.scrollContentBackground(.hidden).background(NestTheme.background).navigationTitle("Настройки")
     }
 
     private func occurrenceRow(_ item: NestOccurrence) -> some View {
@@ -550,10 +551,10 @@ struct ModernDashboardFixture: View {
         Form {
             Section("Локальная версия") {
                 Text(String(decoding: (reviewed.stagedDraft ?? reviewed.operation).payload, as: UTF8.self)).font(.caption.monospaced()).textSelection(.enabled)
-            }
+            }.listRowBackground(NestTheme.surface)
             Section("Ответ сервера") {
                 Text(String(decoding: reviewed.rawResponse, as: UTF8.self)).font(.caption.monospaced()).textSelection(.enabled)
-            }
+            }.listRowBackground(NestTheme.surface)
             Section {
                 Text("Выбирается вся запись. Обе версии сохраняются в истории. Если серверная версия уже изменилась, выбор будет отклонён.")
                 Button("Выбрать версию") { showConflict = true }.disabled(busy || conflict == nil)
@@ -563,7 +564,7 @@ struct ModernDashboardFixture: View {
                         Button("Отмена", role: .cancel) {}
                     }
                 Text(familyStatus).font(.footnote)
-            }
+            }.listRowBackground(NestTheme.surface)
         }.navigationTitle("Конфликт")
     }
 
