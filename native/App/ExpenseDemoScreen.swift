@@ -1,6 +1,18 @@
 #if DEBUG
 import SwiftUI
+import UniformTypeIdentifiers
 import NestCore
+
+private struct ExpenseExportDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.commaSeparatedText, .json] }
+    let data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        self.data = data
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
 
 @MainActor
 final class ExpenseDemoModel: ObservableObject {
@@ -88,6 +100,12 @@ struct ExpenseDemoScreen: View {
     @State private var from = Date()
     @State private var through = Date()
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
+    @State private var exportDocument: ExpenseExportDocument?
+    @State private var exportType: UTType = .commaSeparatedText
+    @State private var exportName = "NEST-expenses"
+    @State private var showingExport = false
+    @State private var exportMessage: String?
     @State private var categoryFilter = "all"
     @State private var showAllOverviewRows = false
     @State private var showAdd = false
@@ -119,6 +137,27 @@ struct ExpenseDemoScreen: View {
         guard let range else { return [] }
         return filtered.filter { range.contains($0.day) }
     }
+    private var historyMatches: [NestExpense] {
+        periodRows.filter {
+            (categoryFilter == "all" || $0.category == categoryFilter) &&
+            NestExpenseSearch.matches($0, query: query, categoryName: ExpenseDemoCategories.name($0.category))
+        }.sorted { $0.day > $1.day }
+    }
+    private func exportCSV() {
+        exportType = .commaSeparatedText
+        exportName = "NEST-expenses-" + today
+        exportDocument = ExpenseExportDocument(data: NestExpenseExport.csv(historyMatches))
+        showingExport = true
+    }
+    private func exportBackup() {
+        do {
+            let data = try JSONEncoder().encode(model.ledger.validated())
+            exportType = .json
+            exportName = "NEST-expenses-backup-" + today
+            exportDocument = ExpenseExportDocument(data: data)
+            showingExport = true
+        } catch { exportMessage = "Не удалось создать резервную копию: " + error.localizedDescription }
+    }
     private func sum(_ rows: [NestExpense]) -> Int64? {
         try? rows.reduce(Int64(0)) { try NestExpenseMath.add($0, $1.minor) }
     }
@@ -129,6 +168,7 @@ struct ExpenseDemoScreen: View {
                 Text("Демо · расходы только на этом iPhone").font(.caption).foregroundStyle(.secondary)
                 sectionPicker
                 if let error = model.error { Text(error).font(.footnote).foregroundStyle(.red) }
+                if let exportMessage { Text(exportMessage).font(.footnote).foregroundStyle(.secondary) }
                 if !model.ready {
                     Button("Загрузить") { Task { await model.load() } }.disabled(model.busy)
                 } else {
@@ -151,6 +191,12 @@ struct ExpenseDemoScreen: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showAdd = true } label: { Image(systemName: "plus").frame(minWidth: 44, minHeight: 44) }
                     .accessibilityLabel("Новый расход").disabled(!model.ready || model.busy)
+            }
+        }
+        .fileExporter(isPresented: $showingExport, document: exportDocument, contentType: exportType, defaultFilename: exportName) { result in
+            switch result {
+            case .success: exportMessage = "Файл сохранён."
+            case .failure(let error): exportMessage = "Не удалось сохранить файл: " + error.localizedDescription
             }
         }
         .task { await model.load() }
@@ -282,6 +328,15 @@ struct ExpenseDemoScreen: View {
                 Text("Учтённые расходы").font(.subheadline).foregroundStyle(.secondary)
                 if let total = sum(periodRows), range != nil {
                     Text(money(total)).font(.largeTitle.bold()).monospacedDigit()
+                    Text("За вычетом возвратов").font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Text("Покупки"); Spacer()
+                        Text(sum(periodRows.filter { $0.minor > 0 }).map(money) ?? "Ошибка").monospacedDigit()
+                    }.font(.subheadline)
+                    HStack {
+                        Text("Возвраты"); Spacer()
+                        Text(sum(periodRows.filter { $0.minor < 0 }).map(money) ?? "Ошибка").monospacedDigit()
+                    }.font(.subheadline)
                 } else { Text("Недоступно") }
                 Button("Добавить расход", systemImage: "plus") { showAdd = true }.buttonStyle(.borderedProminent).disabled(model.busy)
                 if let id = lastAdded, model.ledger.active.contains(where: { $0.id == id }) {
@@ -428,11 +483,15 @@ struct ExpenseDemoScreen: View {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Название, сумма, категория", text: $query)
+                        .focused($searchFocused).submitLabel(.search)
+                        .onSubmit { searchFocused = false }
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill").frame(minWidth: 44, minHeight: 44) }
                             .accessibilityLabel("Очистить поиск")
                     }
                 }.frame(minHeight: 44)
+                Button("Найти", systemImage: "magnifyingglass") { searchFocused = false }
+                    .buttonStyle(.bordered).frame(minHeight: 44)
                 HStack {
                     Text("Категория")
                     Spacer()
@@ -448,13 +507,18 @@ struct ExpenseDemoScreen: View {
             DisclosureGroup("Таблица по категориям", isExpanded: $showTable) {
                 categoryTable
             }.padding(12).background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 14))
-            let matches = periodRows.filter {
-                (categoryFilter == "all" || $0.category == categoryFilter) &&
-                (query.isEmpty || ($0.note + " " + ExpenseDemoCategories.name($0.category) + " " + money($0.minor)).localizedCaseInsensitiveContains(query))
-            }.sorted { $0.day > $1.day }
+            let matches = historyMatches
             Text("Найдено операций: \(matches.count)").font(.caption).foregroundStyle(.secondary)
             if matches.isEmpty { Text("Нет операций").foregroundStyle(.secondary) }
             ForEach(matches) { operationRow($0) }
+            card {
+                Label("Экспорт и резервная копия", systemImage: "square.and.arrow.up").font(.headline)
+                Button("Экспорт найденных операций в CSV") { exportCSV() }
+                    .disabled(matches.isEmpty || model.busy)
+                Text("CSV учитывает выбранный период, валюту, члена семьи, категорию и поиск. Подходит для Excel и Numbers.").font(.caption).foregroundStyle(.secondary)
+                Button("Сохранить полную копию расходов (JSON)") { exportBackup() }.disabled(model.busy)
+                Text("Все локальные расходы, платежи, бюджеты и корзина. Восстановление из файла пока недоступно.").font(.caption).foregroundStyle(.secondary)
+            }
             DisclosureGroup("Корзина", isExpanded: $showTrash) {
                 ForEach(model.ledger.expenses.filter { model.ledger.deleted.contains($0.id) }) { row in
                     HStack {
