@@ -71,13 +71,17 @@ public struct NestCloud: Sendable {
         "session_not_found", "session_expired", "user_not_found", "user_banned"
     ]
     private func request(path: String, body: [String:String], token: String? = nil) async throws -> Data {
+        try await request(path: path, rawBody: JSONEncoder().encode(body), token: token)
+    }
+
+    private func request(path: String, rawBody: Data, token: String? = nil) async throws -> Data {
         guard let url = URL(string: path, relativeTo: root)?.absoluteURL else { throw NestCloudError.invalidConfig }
         var r = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         r.httpMethod = "POST"; r.setValue(key, forHTTPHeaderField: "apikey"); r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { r.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        r.httpBody = try JSONEncoder().encode(body)
+        r.httpBody = rawBody
         let (data, response) = try await session.data(for: r)
-        guard let http = response as? HTTPURLResponse else { throw NestCloudError.invalidResponse }
+        guard let http = response as? HTTPURLResponse, http.url?.scheme == root.scheme, http.url?.host == root.host else { throw NestCloudError.invalidResponse }
         if path == "/auth/v1/token?grant_type=refresh_token", Self.isRejectedRefresh(status: http.statusCode, data: data) { throw NestCloudError.sessionRejected }
         if http.statusCode == 401 || http.statusCode == 403 { throw NestCloudError.unauthorized }
         guard (200...299).contains(http.statusCode) else { throw NestCloudError.http(http.statusCode) }
@@ -101,6 +105,22 @@ public struct NestCloud: Sendable {
         _ = try NestEditableRecord.decodeRead(data)
         return data
     }
+
+    /// Internal adapter for the inspected deployed RPC contract. Not invoked
+    /// by the production app until the account/household integration is reviewed.
+    func writeRaw(_ operation: NestWriteRequest, token: String) async throws -> Data {
+        guard !token.isEmpty, operation.id == operation.id.lowercased(),
+              operation.base < 9_007_199_254_740_991 else { throw NestCloudError.invalidResponse }
+        let record = try NestEditableRecord(id: operation.id, revision: operation.base, payload: operation.originalPayload)
+        guard record.row.data.title.trimmingCharacters(in: .whitespacesAndNewlines).count <= 180 else {
+            throw NestCloudError.invalidResponse
+        }
+        let data = try await request(path: "/rest/v1/rpc/nest_write", rawBody: operation.rpcBody(), token: token)
+        _ = try NestWriteResult.decode(data, for: operation)
+        return data
+    }
+
+    func matchesProject(_ identity: NestAccountIdentity) -> Bool { root.host == identity.projectHost }
 
     public func read(token: String) async throws -> [NestRow] {
         let rows = try JSONDecoder().decode([NestRow].self, from: await request(path: "/rest/v1/rpc/nest_read", body: [:], token: token))
