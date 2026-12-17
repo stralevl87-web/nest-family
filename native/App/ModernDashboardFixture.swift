@@ -7,6 +7,7 @@ import WidgetKit
 /// DEBUG shared workspace, isolated from all real accounts.
 @MainActor
 struct ModernDashboardFixture: View {
+    @ObservedObject private var companion = DemoPhoneCompanion.shared
     @State private var rows: [NestVisibleRecord] = []
     @State private var owner = "all"
     @State private var selectedDate = Date()
@@ -274,6 +275,10 @@ struct ModernDashboardFixture: View {
 
     private var settings: some View {
         Form {
+            Section("Связь с Apple Watch") {
+                Text(companion.diagnostic).font(.footnote)
+                Button("Проверить связь") { companion.activate() }
+            }
             Section("Интерактивный виджет") {
                 NavigationLink("Тест виджета") { DemoActionScreen() }
                 Text("Виджет «NEST · Задачи» использует текущие дела деморежима. Старый тест остаётся отдельным.").font(.footnote)
