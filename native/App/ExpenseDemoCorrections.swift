@@ -45,7 +45,7 @@ struct ExpenseRefundEditor: View {
             }.scrollContentBackground(.hidden).background(NestTheme.background)
                 .navigationTitle("Возврат").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
-        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).interactiveDismissDisabled(saving)
+        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(saving)
     }
 }
 
@@ -82,7 +82,7 @@ struct ExpenseOccurrenceEditor: View {
             }.scrollContentBackground(.hidden).background(NestTheme.background)
                 .navigationTitle("Подтверждение платежа").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
-        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).interactiveDismissDisabled(saving)
+        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(saving)
             .onAppear { if amount.isEmpty { amount = NestExpenseInput.decimalString(event.rule.minor) } }
     }
 }
@@ -115,7 +115,7 @@ struct ExpensePauseEditor: View {
             }.scrollContentBackground(.hidden).background(NestTheme.background)
                 .navigationTitle("Пауза платежей").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
-        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).interactiveDismissDisabled(saving)
+        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(saving)
     }
 }
 #endif
