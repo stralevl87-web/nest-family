@@ -1,0 +1,181 @@
+import Foundation
+
+public enum NestExpenseLedgerError: Error { case duplicate, missing, invalidState, sizeLimit }
+
+public struct NestExpenseBudget: Codable, Equatable, Sendable {
+    public let month: String? // nil = default for subsequent months
+    public let currency: String
+    public let limit: Int64? // nil = explicitly disabled
+    public init(month: String? = nil, currency: String, limit: Int64?) throws {
+        guard month == nil || (month?.count == 7 && NestExpenseCalendar.date((month ?? "") + "-01") != nil),
+              currency.utf8.count == 3, currency.utf8.allSatisfy({ (65...90).contains($0) }),
+              limit == nil || ((limit ?? 0) > 0 && (limit ?? 0) <= 9_007_199_254_740_991)
+        else { throw NestExpenseLedgerError.invalidState }
+        self.month = month; self.currency = currency; self.limit = limit
+    }
+    fileprivate var key: String { (month ?? "*") + ":" + currency }
+}
+
+public struct NestExpenseLedger: Codable, Equatable, Sendable {
+    public fileprivate(set) var version = 1
+    public fileprivate(set) var expenses: [NestExpense] = []
+    public fileprivate(set) var rules: [NestExpenseRule] = []
+    public fileprivate(set) var skipped: Set<String> = []
+    public fileprivate(set) var deleted: Set<UUID> = []
+    public fileprivate(set) var budgets: [NestExpenseBudget] = []
+    public fileprivate(set) var coverageStart: String?
+    public init() {}
+    public var active: [NestExpense] { expenses.filter { !deleted.contains($0.id) } }
+
+    public func pending(in range: NestExpenseRange) throws -> [NestExpenseOccurrence] {
+        let booked = Set(expenses.compactMap(\.recurringKey))
+        var result: [NestExpenseOccurrence] = []
+        for rule in rules {
+            for event in try rule.occurrences(in: range) where !booked.contains(event.id) && !skipped.contains(event.id) {
+                guard result.count < 50_000 else { throw NestExpenseLedgerError.sizeLimit }
+                result.append(event)
+            }
+        }
+        return result.sorted { ($0.day, $0.id) < ($1.day, $1.id) }
+    }
+    public func budget(month: String, currency: String) -> Int64? {
+        if let exact = budgets.first(where: { $0.month == month && $0.currency == currency }) { return exact.limit }
+        return budgets.first { $0.month == nil && $0.currency == currency }?.limit
+    }
+    public func budgetStatus(month: String, currency: String) throws -> (remaining: Int64, free: Int64)? {
+        guard let limit = budget(month: month, currency: currency) else { return nil }
+        let range = try NestExpenseCalendar.range(.month, containing: month + "-01")
+        let spent = try NestExpenseMath.totals(active, range: range)[currency, default: 0]
+        let committed = try pending(in: range).filter { $0.rule.currency == currency }.reduce(Int64(0)) {
+            try NestExpenseMath.add($0, $1.rule.minor)
+        }
+        return try NestExpenseMath.budget(limit: limit, spent: spent, upcoming: committed)
+    }
+
+    public func validated() throws -> Self {
+        guard version == 1, expenses.count <= 100_000, rules.count <= 500,
+              skipped.count <= 100_000, budgets.count <= 2_000,
+              coverageStart == nil || NestExpenseCalendar.date(coverageStart ?? "") != nil
+        else { throw NestExpenseLedgerError.invalidState }
+        var byID: [UUID:NestExpense] = [:]
+        var recurring = Set<String>()
+        let ruleIDs = Set(rules.map(\.id))
+        guard ruleIDs.count == rules.count, Set(budgets.map(\.key)).count == budgets.count else { throw NestExpenseLedgerError.duplicate }
+        for rule in rules { _ = try rule.validated() }
+        for budget in budgets { _ = try NestExpenseBudget(month: budget.month, currency: budget.currency, limit: budget.limit) }
+        for row in expenses {
+            _ = try NestExpense(id: row.id, day: row.day, minor: row.minor, currency: row.currency,
+                                category: row.category, owner: row.owner, payer: row.payer, note: row.note,
+                                exceptional: row.exceptional, recurringKey: row.recurringKey, refundOf: row.refundOf)
+            guard byID.updateValue(row, forKey: row.id) == nil, row.note.count <= 3000,
+                  row.category.count <= 180 else { throw NestExpenseLedgerError.invalidState }
+            if let key = row.recurringKey {
+                guard row.minor > 0, recurring.insert(key).inserted, !skipped.contains(key),
+                      Self.validKey(key, ruleIDs: ruleIDs) else { throw NestExpenseLedgerError.invalidState }
+            }
+        }
+        guard deleted.isSubset(of: Set(byID.keys)), skipped.allSatisfy({ Self.validKey($0, ruleIDs: ruleIDs) })
+        else { throw NestExpenseLedgerError.invalidState }
+        var refunds: [UUID:Int64] = [:]
+        for row in active where row.minor < 0 {
+            guard let source = row.refundOf, let original = byID[source],
+                  !deleted.contains(source), original.minor > 0, row.day >= original.day,
+                  row.currency == original.currency, row.category == original.category,
+                  row.owner == original.owner, row.exceptional == original.exceptional
+            else { throw NestExpenseLedgerError.invalidState }
+            refunds[source] = try NestExpenseMath.add(refunds[source, default: 0], -row.minor)
+            guard refunds[source, default: 0] <= original.minor else { throw NestExpenseLedgerError.invalidState }
+        }
+        return self
+    }
+    private static func validKey(_ key: String, ruleIDs: Set<UUID>) -> Bool {
+        let parts = key.split(separator: ":")
+        guard parts.count == 2, let id = UUID(uuidString: String(parts[0])),
+              ruleIDs.contains(id), String(parts[0]) == id.uuidString.lowercased()
+        else { return false }
+        return NestExpenseCalendar.date(String(parts[1])) != nil
+    }
+}
+
+/// One actor per isolated workspace. Atomic file replacement; memory changes only
+/// after successful durable-file write. Not a multi-process or cloud writer.
+public actor NestExpenseStore {
+    private let file: URL
+    private var value: NestExpenseLedger
+    public init(root: URL) throws {
+        file = root.appendingPathComponent("expense-ledger-v1.json")
+        if FileManager.default.fileExists(atPath: file.path) {
+            let attrs = try FileManager.default.attributesOfItem(atPath: file.path)
+            guard ((attrs[.size] as? NSNumber)?.int64Value ?? Int64.max) <= 32_000_000 else { throw NestExpenseLedgerError.sizeLimit }
+            value = try JSONDecoder().decode(NestExpenseLedger.self, from: Data(contentsOf: file)).validated()
+        } else { value = NestExpenseLedger() }
+    }
+    public func snapshot() -> NestExpenseLedger { value }
+    private func commit(_ next: NestExpenseLedger) throws {
+        _ = try next.validated()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let bytes = try encoder.encode(next)
+        guard bytes.count <= 32_000_000 else { throw NestExpenseLedgerError.sizeLimit }
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try bytes.write(to: file, options: .atomic)
+        value = next
+    }
+    public func add(_ row: NestExpense) throws {
+        guard row.recurringKey == nil else { throw NestExpenseLedgerError.invalidState }
+        var next = value; next.expenses.append(row); try commit(next)
+    }
+    public func setDeleted(_ id: UUID, _ deleted: Bool) throws {
+        guard value.expenses.contains(where: { $0.id == id }) else { throw NestExpenseLedgerError.missing }
+        var next = value
+        if deleted { next.deleted.insert(id) } else { next.deleted.remove(id) }
+        try commit(next)
+    }
+    public func addRule(_ rule: NestExpenseRule) throws {
+        var next = value; next.rules.append(rule); try commit(next)
+    }
+    /// End after today and start a new series without changing booked history.
+    /// Callers choose the next intended scheduled date and show it to the user.
+    public func replaceFutureRule(_ oldID: UUID, with replacement: NestExpenseRule, today: String) throws {
+        guard NestExpenseCalendar.date(today) != nil, replacement.start > today,
+              let index = value.rules.firstIndex(where: { $0.id == oldID }),
+              value.rules[index].start <= today, value.rules[index].end == nil || value.rules[index].end! > today
+        else { throw NestExpenseLedgerError.invalidState }
+        var next = value
+        next.rules[index] = try next.rules[index].ending(on: today)
+        next.rules.append(replacement)
+        try commit(next)
+    }
+    public func skip(_ key: String, day: String) throws {
+        let range = try NestExpenseCalendar.custom(from: day, through: day)
+        guard try value.pending(in: range).contains(where: { $0.id == key }) else { throw NestExpenseLedgerError.missing }
+        var next = value; next.skipped.insert(key); try commit(next)
+    }
+    public func confirm(_ key: String, scheduledDay: String, paidDay: String, minor: Int64? = nil, today: String) throws {
+        guard NestExpenseCalendar.date(today) != nil, scheduledDay <= today, paidDay <= today else { throw NestExpenseLedgerError.invalidState }
+        let range = try NestExpenseCalendar.custom(from: scheduledDay, through: scheduledDay)
+        guard let event = try value.pending(in: range).first(where: { $0.id == key }) else { throw NestExpenseLedgerError.missing }
+        var next = value
+        next.expenses.append(try event.expense(minor: minor, paidDay: paidDay))
+        try commit(next)
+    }
+    /// Call on opening / foregrounding the ledger. Catch up missed dates atomically.
+    @discardableResult public func catchUp(through today: String) throws -> Int {
+        guard NestExpenseCalendar.date(today) != nil else { throw NestExpenseLedgerError.invalidState }
+        guard let start = value.rules.map(\.start).min(), start <= today else { return 0 }
+        let range = try NestExpenseCalendar.custom(from: start, through: today)
+        let due = try value.pending(in: range).filter { $0.rule.booking == .automatic }
+        guard !due.isEmpty else { return 0 }
+        var next = value
+        next.expenses.append(contentsOf: try due.map { try $0.expense() })
+        try commit(next); return due.count
+    }
+    public func setBudget(_ budget: NestExpenseBudget) throws {
+        var next = value; next.budgets.removeAll { $0.key == budget.key }; next.budgets.append(budget); try commit(next)
+    }
+    public func setCoverageStart(_ day: String?) throws {
+        var next = value; next.coverageStart = day; try commit(next)
+    }
+    /// Export the complete validated ledger including skipped occurrences and trash.
+    public func backup() throws -> Data { try JSONEncoder().encode(value.validated()) }
+}
