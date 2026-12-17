@@ -12,15 +12,26 @@ import NestCore
     @Published private(set) var reachable = false
     @Published private(set) var loaded = false
     @Published private(set) var error: String?
+    @Published private(set) var diagnostic = "Сеанс ещё не активирован"
     private var generation = UUID()
+
+    private func inspect(_ session: WCSession = .default) {
+        reachable = session.activationState == .activated && session.isReachable
+        let state = session.activationState.rawValue
+        diagnostic = "WC: \(state) · iPhone: \(session.isCompanionAppInstalled ? "да" : "нет") · связь: \(reachable ? "да" : "нет")"
+    }
 
     func start() {
         guard WCSession.isSupported() else { error = "Связь с iPhone недоступна"; return }
         WCSession.default.delegate = self
         WCSession.default.activate()
-        reachable = WCSession.default.isReachable
+        inspect()
     }
-    func refresh() { send(NestDemoCompanionRequest()) }
+    func refresh() {
+        inspect()
+        if WCSession.default.activationState != .activated { start(); return }
+        send(NestDemoCompanionRequest())
+    }
     func toggle(_ task: NestDemoCompanionTask) { send(NestDemoCompanionRequest(task: task)) }
 
     private func send(_ request: NestDemoCompanionRequest) {
@@ -34,11 +45,11 @@ import NestCore
             let current = UUID(); generation = current
             WCSession.default.sendMessageData(data, replyHandler: { [weak self] data in
                 Task { @MainActor in self?.receive(data, generation: current) }
-            }, errorHandler: { [weak self] _ in
+            }, errorHandler: { [weak self] _error in
                 Task { @MainActor in
                     guard let self, self.generation == current else { return }
                     self.busy = false
-                    self.error = "Нет подтверждения. Обновите список перед повтором."
+                    self.error = "Нет подтверждения: \(String(_error.localizedDescription.prefix(160)))"
                 }
             })
         } catch { self.error = error.localizedDescription }
@@ -56,14 +67,15 @@ import NestCore
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
         let available = session.isReachable
         Task { @MainActor in
-            self.reachable = available
-            if available { self.refresh() }
+            self.inspect()
+            if let error { self.error = error.localizedDescription }
+            else if available { self.refresh() }
         }
     }
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
         let available = session.isReachable
         Task { @MainActor in
-            self.reachable = available
+            self.inspect()
             if available { self.refresh() }
         }
     }
@@ -83,6 +95,7 @@ private struct CompanionToday: View {
                     Label(model.reachable ? "Связь с iPhone" : "Нет связи",
                           systemImage: model.reachable ? "iphone" : "iphone.slash")
                         .font(.caption2).foregroundStyle(model.reachable ? Color.green : Color.secondary)
+                    Text(model.diagnostic).font(.caption2).foregroundStyle(.secondary)
                     Button("Обновить") { model.refresh() }.disabled(model.busy)
                     if model.busy { ProgressView() }
                     if let error = model.error { Text(error).font(.caption2).foregroundStyle(.orange) }
