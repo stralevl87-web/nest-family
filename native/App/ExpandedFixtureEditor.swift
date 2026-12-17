@@ -71,7 +71,7 @@ struct ExpandedFixtureEditor: View {
                             Text("Важно").tag("high")
                         }
                     }
-                }.disabled(saving || loadFailed)
+                }.listRowBackground(NestTheme.surface).disabled(saving || loadFailed)
                 Section("Дата и повторение") {
                     Toggle("Указать дату", isOn: Binding(
                         get: { !fields.date.isEmpty },
@@ -99,10 +99,10 @@ struct ExpandedFixtureEditor: View {
                         timeField(type == "event" ? "Начало (ЧЧ:ММ)" : "Время (необязательно, ЧЧ:ММ)", value: $fields.time)
                     }
                     if type == "event" { timeField("Окончание (ЧЧ:ММ)", value: $fields.end) }
-                }.disabled(saving || loadFailed)
+                }.listRowBackground(NestTheme.surface).disabled(saving || loadFailed)
                 Section("Заметки") {
                     TextField("Добавить заметку", text: $fields.notes, axis: .vertical).lineLimit(3...8)
-                }.disabled(saving || loadFailed)
+                }.listRowBackground(NestTheme.surface).disabled(saving || loadFailed)
                 if let warning { Text(warning).foregroundStyle(.red) }
                 if !valid && !fields.title.isEmpty {
                     Text("Проверьте дату, время, повторение и длину полей.").font(.footnote).foregroundStyle(.secondary)
@@ -110,8 +110,9 @@ struct ExpandedFixtureEditor: View {
                 Section {
                     Label("Сохранение локально · демо", systemImage: "internaldrive")
                     Text("Напоминания и подзадачи пока не редактируются здесь.").font(.caption).foregroundStyle(.secondary)
-                }
+                }.listRowBackground(NestTheme.surface)
             }
+            .scrollContentBackground(.hidden).background(NestTheme.background)
             .navigationTitle(record == nil ? "Добавить" : "Редактирование")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -140,7 +141,7 @@ struct ExpandedFixtureEditor: View {
                 Button("Не сохранять", role: .destructive) { dismiss() }
                 Button("Продолжить редактирование", role: .cancel) {}
             }
-        }.interactiveDismissDisabled(changed || saving)
+        }.environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(changed || saving)
     }
 
     private func timeField(_ label: String, value: Binding<String>) -> some View {
