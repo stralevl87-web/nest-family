@@ -18,6 +18,7 @@ struct ModernDashboardFixture: View {
     @State private var editing: NestVisibleRecord?
     @State private var creating = false
     @State private var extrasRecord: NestVisibleRecord?
+    @State private var deleting: NestVisibleRecord?
     @AppStorage("nest.modern.fixture.appearance") private var appearance = 0
     @State private var ready = false
     @Environment(\.scenePhase) private var scenePhase
@@ -49,7 +50,7 @@ struct ModernDashboardFixture: View {
             NavigationStack { backlog }
                 .tabItem { Label("Без срока", systemImage: "tray") }.tag(2)
             NavigationStack {
-                FixtureListsView(rows: rows, busy: busy || !ready, create: createList, update: updateList)
+                FixtureListsView(rows: rows, busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 })
             }.tabItem { Label("Списки", systemImage: "list.bullet") }.tag(4)
             NavigationStack { settings }
                 .tabItem { Label("Настройки", systemImage: "gearshape") }.tag(3)
@@ -76,6 +77,15 @@ struct ModernDashboardFixture: View {
             selectedDate = Date()
             tab = 0
         }
+        .confirmationDialog(deleting?.record.row.data.isRecurring == true ? "Переместить всю повторяющуюся серию в корзину?" : "Переместить в корзину?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { record in
+            Button("В корзину", role: .destructive) {
+                Task {
+                    do { try await setDeleted(record, deleted: true) }
+                    catch { self.error = error.localizedDescription }
+                }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: { record in Text(record.record.row.data.title) }
         .sheet(item: $editing) { record in
             ExpandedFixtureEditor(record: record, defaultOwner: owner, defaultDate: day) { type, fields in
                 try await save(record, type: type, fields: fields)
@@ -295,6 +305,15 @@ struct ModernDashboardFixture: View {
                 NavigationLink("Локальные уведомления") { DemoReminderScreen() }
             }
             Section("Данные") {
+                NavigationLink {
+                    FixtureTrashView(rows: rows, busy: busy || !ready, restore: { try await setDeleted($0, deleted: false) })
+                } label: {
+                    HStack {
+                        Label("Корзина", systemImage: "trash")
+                        Spacer()
+                        Text("\(rows.filter { $0.record.row.data.deleted == true }.count)").foregroundStyle(.secondary)
+                    }
+                }
                 NavigationLink("Резервные копии") { DemoBackupScreen() }
                 Label("Изолированное демо", systemImage: "lock.shield")
                 Text("Изменения сохраняются локально. Семейная база и рабочее приложение не затрагиваются.")
@@ -357,6 +376,7 @@ struct ModernDashboardFixture: View {
                 Button { extrasRecord = record } label: {
                     Label("Напоминания и подзадачи", systemImage: "bell")
                 }
+                Button(role: .destructive) { deleting = record } label: { Label("В корзину", systemImage: "trash") }
             }
         }
         .padding(10)
@@ -377,6 +397,15 @@ struct ModernDashboardFixture: View {
         case .pending: return "Сохранено локально"
         case .reviewNeeded: return "Требуется проверка"
         case .awaitingCloudRead: return "Ожидает обновления"
+        }
+    }
+
+    private func setDeleted(_ record: NestVisibleRecord, deleted: Bool) async throws {
+        guard ready, !busy else { throw NestCloudError.invalidResponse }
+        busy = true
+        defer { busy = false }
+        rows = try await SharedDemoWorkspace.access { workspace in
+            try await workspace.setDeleted(of: record, deleted: deleted)
         }
     }
 
