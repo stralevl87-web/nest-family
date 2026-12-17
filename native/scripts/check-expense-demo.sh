@@ -21,7 +21,9 @@ run_logged() {
 run_logged expense-core swift test
 # Generate a separate disposable project in the same source directory.
 # Never overwrite the signed NEST or NESTLinked project.
-SPEC="$(mktemp "$PWD/.expense-check.XXXXXX")"
+TEMP="$(mktemp "$PWD/.expense-check.XXXXXX")"
+SPEC="$TEMP.yml"
+mv "$TEMP" "$SPEC"
 trap 'rm -f "$SPEC"' EXIT
 sed '1s/^name: NEST$/name: NESTExpenseCheck/' project.yml > "$SPEC"
 run_logged expense-generate xcodegen generate --spec "$SPEC"
