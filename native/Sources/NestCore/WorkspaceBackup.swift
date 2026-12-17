@@ -6,6 +6,8 @@ public struct NestWorkspaceBackup: Codable, Sendable {
     public let format: Int
     public let projectHost: String
     public let scope: UUID
+    public let familyID: UUID?
+    public let userID: UUID?
     public let created: Date
     public let snapshot: NestEditableSnapshot?
     public let outbox: NestOutbox
@@ -15,7 +17,9 @@ public struct NestWorkspaceBackup: Codable, Sendable {
                 created: Date = Date()) throws {
         format = 1
         projectHost = identity.projectHost
-        scope = identity.userID
+        scope = identity.storageScope
+        familyID = identity.familyID
+        userID = identity.familyID == nil ? nil : identity.userID
         self.created = created
         self.snapshot = snapshot
         self.outbox = outbox
@@ -23,7 +27,9 @@ public struct NestWorkspaceBackup: Codable, Sendable {
     }
 
     public func preview(identity: NestAccountIdentity) throws -> [NestVisibleRecord] {
-        guard format == 1, projectHost == identity.projectHost, scope == identity.userID,
+        guard format == 1, projectHost == identity.projectHost, scope == identity.storageScope,
+              familyID == identity.familyID,
+              userID == (identity.familyID == nil ? nil : identity.userID),
               created.timeIntervalSinceReferenceDate.isFinite else { throw NestCloudError.invalidResponse }
         return try NestOfflineProjection.rows(scope: scope, snapshot: snapshot, queue: outbox)
     }
