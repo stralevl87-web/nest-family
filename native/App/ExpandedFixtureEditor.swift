@@ -137,7 +137,7 @@ struct ExpandedFixtureEditor: View {
             .onChange(of: fields.recurrence) { _, value in
                 if value == "none" { fields.repeatUntil = "" }
             }
-            .confirmationDialog("Закрыть без сохранения?", isPresented: $discard, titleVisibility: .visible) {
+            .alert("Закрыть без сохранения?", isPresented: $discard) {
                 Button("Не сохранять", role: .destructive) { dismiss() }
                 Button("Продолжить редактирование", role: .cancel) {}
             }
