@@ -18,6 +18,9 @@ private final class NestRPCStub: URLProtocol {
         }
         let response: Data
         switch url.path {
+        case "/rest/v1/rpc/nest_native_scope": response = Data(#""00000000-0000-4000-8000-000000000099""#.utf8)
+        case "/rest/v1/rpc/nest_native_read": response = Data("[]".utf8)
+        case "/rest/v1/rpc/nest_native_write": response = Data(#"{"conflict":false,"rev":1}"#.utf8)
         case "/rest/v1/rpc/nest_read": response = Data("[]".utf8)
         case "/rest/v1/rpc/nest_write": response = Data(#"{"conflict":false,"rev":1}"#.utf8)
         default:
@@ -61,6 +64,34 @@ final class PreparedCloudTransportTests: XCTestCase {
         await transport.invalidate()
         do { _ = try await transport.readRaw(); XCTFail("Invalidated transport read") } catch {}
         do { try await transport.installRenewedSession(.init(session: value)); XCTFail("Invalidated transport revived") } catch {}
+    }
+
+    func testScopedTransportAndBackupIsolation() async throws {
+        let value = try session()
+        let cloud = try client()
+        let family = try await cloud.familyScope(token: value.accessToken)
+        XCTAssertEqual(family.uuidString.lowercased(), "00000000-0000-4000-8000-000000000099")
+        let account = try NestAccountIdentity(project: "https://fixture.supabase.co", authenticatedSession: value, familyID: family)
+        let otherFamily = try NestAccountIdentity(project: "https://fixture.supabase.co", authenticatedSession: value, familyID: UUID())
+        let otherUser = try NestAccountIdentity(project: "https://fixture.supabase.co",
+            authenticatedSession: session("00000000-0000-4000-8000-000000000012"), familyID: family)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertNotEqual(account.directory(in: root), otherFamily.directory(in: root))
+        XCTAssertNotEqual(account.directory(in: root), otherUser.directory(in: root))
+        let workspace = NestLocalWorkspace(root: root, identity: account)
+        _ = try await workspace.createTask(type: "task", fields: .init(title: "Family A"))
+        let backup = try await workspace.backup()
+        let raw = try backup.encode(identity: account)
+        XCTAssertThrowsError(try NestWorkspaceBackup.decode(raw, identity: otherFamily))
+        XCTAssertThrowsError(try NestWorkspaceBackup.decode(raw, identity: otherUser))
+        let transport = try NestPreparedCloudTransport(cloud: cloud, identity: account, stored: .init(session: value))
+        let read = try await transport.readRaw()
+        XCTAssertEqual(read, Data("[]".utf8))
+        let op = try NestTaskFields(title: "Scoped").create(type: "task")
+        let reply = try await transport.send(op)
+        guard case .accepted(let rev) = try NestWriteResult.decode(reply, for: op) else { return XCTFail("No ack") }
+        XCTAssertEqual(rev, 1)
     }
 
     func testWrongAccountAndExpiredSessionFailClosed() async throws {
