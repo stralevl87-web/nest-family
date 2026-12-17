@@ -24,6 +24,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: NEST
+        CFBundleDevelopmentRegion: ru
+        CFBundleLocalizations: [ru]
         CFBundleURLTypes:
           - CFBundleURLName: com.stralevl87.nest.navigation
             CFBundleURLSchemes: [nest-family]
