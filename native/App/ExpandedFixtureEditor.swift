@@ -77,7 +77,7 @@ struct ExpandedFixtureEditor: View {
                         get: { !fields.date.isEmpty },
                         set: { enabled in
                             fields.date = enabled ? NestCalendar.key(Date()) : ""
-                            if !enabled { fields.recurrence = "none"; fields.repeatUntil = "" }
+                            if !enabled { fields.recurrence = "none"; fields.repeatUntil = ""; fields.time = "" }
                         }))
                         .disabled(type == "event")
                     if !fields.date.isEmpty {
@@ -95,10 +95,10 @@ struct ExpandedFixtureEditor: View {
                             Text("Изменения относятся ко всей серии.").font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    if type == "event" {
-                        timeField("Начало (ЧЧ:ММ)", value: $fields.time)
-                        timeField("Окончание (ЧЧ:ММ)", value: $fields.end)
+                    if !fields.date.isEmpty {
+                        timeField(type == "event" ? "Начало (ЧЧ:ММ)" : "Время (необязательно, ЧЧ:ММ)", value: $fields.time)
                     }
+                    if type == "event" { timeField("Окончание (ЧЧ:ММ)", value: $fields.end) }
                 }.disabled(saving || loadFailed)
                 Section("Заметки") {
                     TextField("Добавить заметку", text: $fields.notes, axis: .vertical).lineLimit(3...8)
@@ -131,7 +131,7 @@ struct ExpandedFixtureEditor: View {
             }
             .onChange(of: type) { _, kind in
                 if kind == "event" && fields.date.isEmpty { fields.date = NestCalendar.key(Date()) }
-                if kind == "task" { fields.time = ""; fields.end = "" }
+                if kind == "task" { fields.end = "" }
             }
             .onChange(of: fields.recurrence) { _, value in
                 if value == "none" { fields.repeatUntil = "" }
