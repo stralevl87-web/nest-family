@@ -93,6 +93,10 @@ struct ExpenseDemoScreen: View {
     @State private var showBudget = false
     @State private var edit: NestExpense?
     @State private var deleting: NestExpense?
+    @State private var refund: NestExpense?
+    @State private var occurrence: NestExpenseOccurrence?
+    @State private var pausing: NestExpenseRule?
+    @State private var ending: NestExpenseRule?
     @State private var lastAdded: UUID?
     @State private var showTrash = false
     @State private var showTable = false
@@ -158,6 +162,12 @@ struct ExpenseDemoScreen: View {
         .sheet(item: $edit) { item in
             ExpenseDemoEditor(model: model, defaultCurrency: item.currency, defaultOwner: item.owner,
                               defaultDate: ExpenseDemoModel.date(item.day), existing: item)
+        }
+        .sheet(item: $refund) { ExpenseRefundEditor(model: model, original: $0) }
+        .sheet(item: $occurrence) { ExpenseOccurrenceEditor(model: model, event: $0) }
+        .sheet(item: $pausing) { ExpensePauseEditor(model: model, rule: $0) }
+        .confirmationDialog("Завершить регулярный расход после сегодняшнего дня?", isPresented: Binding(get: { ending != nil }, set: { if !$0 { ending = nil } }), presenting: ending) { rule in
+            Button("Завершить", role: .destructive) { Task { await model.change { try await $0.endRule(rule.id, on: today) } } }
         }
         .sheet(isPresented: $showCoverage) {
             NavigationStack {
@@ -225,6 +235,7 @@ struct ExpenseDemoScreen: View {
                     }.font(.caption)
                 }
             }
+            favoriteCard
             averageCard
             budgetCard
             card {
@@ -237,6 +248,32 @@ struct ExpenseDemoScreen: View {
                         Spacer()
                         Text(sum(groups[key] ?? []).map(money) ?? "Ошибка").monospacedDigit()
                     }.font(.subheadline)
+                }
+            }
+        }
+    }
+    @ViewBuilder private var favoriteCard: some View {
+        let favorites = model.ledger.favorites.filter { $0.currency == currency && (owner == "all" || $0.owner == owner) }
+        if !favorites.isEmpty {
+            card {
+                Text("Избранное · быстро добавить").font(.headline)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(favorites) { row in
+                            Button {
+                                Task {
+                                    var created: UUID?
+                                    let ok = await model.change { created = try await $0.repeatFavorite(row.id, day: today) }
+                                    if ok { lastAdded = created }
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(row.note.isEmpty ? ExpenseDemoCategories.name(row.category) : row.note).font(.caption).lineLimit(1)
+                                    Text(money(row.minor)).font(.subheadline.bold()).monospacedDigit()
+                                }.padding(9).background(NestTheme.inset, in: RoundedRectangle(cornerRadius: 10))
+                            }.buttonStyle(.plain).disabled(model.busy)
+                        }
+                    }
                 }
             }
         }
@@ -282,11 +319,16 @@ struct ExpenseDemoScreen: View {
             }
         }
     }
+    private var plannedForCalendar: [NestExpenseOccurrence] {
+        guard let month = try? NestExpenseCalendar.range(.month, containing: ExpenseDemoModel.day(selected)),
+              let events = try? model.ledger.pending(in: month) else { return [] }
+        return events.filter { $0.rule.currency == currency && (owner == "all" || $0.rule.owner == owner) }
+    }
     private var calendarPage: some View {
         VStack(alignment: .leading, spacing: 12) {
             card {
-                DatePicker("Дата", selection: $selected, displayedComponents: .date)
-                    .datePickerStyle(.graphical).environment(\.locale, Locale(identifier: "ru"))
+                ExpenseMonthGrid(selected: $selected, rows: filtered,
+                                 planned: plannedForCalendar, currency: currency)
                 let key = ExpenseDemoModel.day(selected)
                 Text("За день: " + (sum(filtered.filter { $0.day == key }).map(money) ?? "Ошибка")).font(.headline)
                 ForEach(filtered.filter { $0.day == key }) { row in operationRow(row) }
@@ -378,13 +420,20 @@ struct ExpenseDemoScreen: View {
             Image(systemName: ExpenseDemoCategories.icon(row.category)).foregroundStyle(NestTheme.accent)
             VStack(alignment: .leading, spacing: 3) {
                 Text(row.note.isEmpty ? ExpenseDemoCategories.name(row.category) : row.note).font(.subheadline.weight(.medium))
-                Text(row.day + " · " + (ExpenseDemoCategories.owners[row.owner] ?? row.owner) + (row.recurringKey != nil ? " · регулярный" : "") + (row.exceptional ? " · разовый" : "")).font(.caption).foregroundStyle(.secondary)
+                Text(row.day + " · " + (ExpenseDemoCategories.owners[row.owner] ?? row.owner) + (row.recurringKey != nil ? " · регулярный" : "") + (row.exceptional ? " · разовый" : "") + (row.refundOf != nil ? " · возврат" : "")).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             Text(ExpenseDemoCategories.money(row.minor, row.currency)).font(.subheadline.weight(.medium)).monospacedDigit()
             Menu {
                 if row.recurringKey == nil && row.refundOf == nil && !model.ledger.expenses.contains(where: { $0.refundOf == row.id }) {
                     Button("Изменить") { edit = row }
+                }
+                if row.minor > 0 {
+                    Button((model.ledger.favoriteIDs ?? []).contains(row.id) ? "Убрать из избранного" : "В избранное") {
+                        let enabled = !(model.ledger.favoriteIDs ?? []).contains(row.id)
+                        Task { await model.change { try await $0.setFavorite(row.id, enabled: enabled) } }
+                    }
+                    Button("Возврат") { refund = row }
                 }
                 Button("В корзину", role: .destructive) { deleting = row }
             } label: { Image(systemName: "ellipsis").frame(minWidth: 32, minHeight: 44) }
@@ -398,7 +447,16 @@ struct ExpenseDemoScreen: View {
                 Text("Расписание").font(.headline)
                 ForEach(model.ledger.rules.filter { $0.currency == currency && (owner == "all" || $0.owner == owner) }) { rule in
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack { Text(rule.title).font(.subheadline.weight(.medium)); Spacer(); Text(money(rule.minor)) }
+                        HStack {
+                            Text(rule.title).font(.subheadline.weight(.medium)); Spacer(); Text(money(rule.minor))
+                            if rule.end == nil || rule.end! > today {
+                                Menu {
+                                    Button("Пауза") { pausing = rule }
+                                    if rule.start <= today { Button("Завершить", role: .destructive) { ending = rule } }
+                                } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 32, minHeight: 44) }
+                                .disabled(model.busy)
+                            }
+                        }
                         Text("Каждые \(rule.interval) " + (rule.cadence == .days ? "дн." : "мес.") + " · " + (rule.booking == .automatic ? "Автоучёт" : "Подтверждение")).font(.caption).foregroundStyle(.secondary)
                         Text("С " + rule.start + (rule.end.map { " по " + $0 } ?? "")).font(.caption).foregroundStyle(.secondary)
                     }
@@ -419,6 +477,7 @@ struct ExpenseDemoScreen: View {
                                     Button("Учесть сегодня") {
                                         Task { await model.change { try await $0.confirm(event.id, scheduledDay: event.day, paidDay: today, today: today) } }
                                     }.buttonStyle(.bordered).disabled(model.busy)
+                                    Button("Другая сумма") { occurrence = event }.font(.caption).disabled(model.busy)
                                 }
                                 Button("Пропустить") {
                                     Task { await model.change { try await $0.skip(event.id, day: event.day) } }
