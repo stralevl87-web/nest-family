@@ -193,6 +193,15 @@ public actor NestExpenseStore {
         guard try value.pending(in: range).contains(where: { $0.id == key }) else { throw NestExpenseLedgerError.missing }
         var next = value; next.skipped.insert(key); try commit(next)
     }
+    /// Pause scheduled occurrences in a bounded range, without touching history.
+    @discardableResult public func pause(_ id: UUID, from: String, through: String, today: String) throws -> Int {
+        guard NestExpenseCalendar.date(today) != nil, from > today,
+              value.rules.contains(where: { $0.id == id }) else { throw NestExpenseLedgerError.invalidState }
+        let range = try NestExpenseCalendar.custom(from: from, through: through)
+        let keys = try value.pending(in: range).filter { $0.rule.id == id }.map(\.id)
+        guard !keys.isEmpty else { return 0 }
+        var next = value; next.skipped.formUnion(keys); try commit(next); return keys.count
+    }
     public func confirm(_ key: String, scheduledDay: String, paidDay: String, minor: Int64? = nil, today: String) throws {
         guard NestExpenseCalendar.date(today) != nil, scheduledDay <= today, paidDay <= today else { throw NestExpenseLedgerError.invalidState }
         let range = try NestExpenseCalendar.custom(from: scheduledDay, through: scheduledDay)
