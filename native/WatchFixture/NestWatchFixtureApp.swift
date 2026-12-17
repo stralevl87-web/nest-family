@@ -22,7 +22,10 @@ private struct WatchToday: View {
         savedDay == today ? Set(savedDone.split(separator: ",").map(String.init)) : []
     }
     private var visible: [(id: String, title: String, owner: String)] {
-        tasks.filter { owner == "all" || $0.owner == owner }
+        tasks.filter { owner == "all" || $0.owner == owner }.sorted {
+            NestCalendar.orderKey(time: nil, important: $0.id == "2", completed: done.contains($0.id), title: $0.title, id: $0.id) <
+            NestCalendar.orderKey(time: nil, important: $1.id == "2", completed: done.contains($1.id), title: $1.title, id: $1.id)
+        }
     }
 
     var body: some View {
@@ -61,6 +64,7 @@ private struct WatchToday: View {
                             HStack {
                                 Image(systemName: done.contains(task.id) ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(.green)
+                                if task.id == "2" && !done.contains(task.id) { Image(systemName: "flag.fill").foregroundStyle(.orange).accessibilityLabel("Важно") }
                                 Text(task.title).font(.subheadline.weight(.medium))
                                     .strikethrough(done.contains(task.id))
                                     .lineLimit(2)
@@ -96,7 +100,7 @@ private struct WatchToday: View {
             let id = String(format: "00000000-0000-4000-8000-%012d", index + 701)
             return ["id": id, "rev": 1, "data": ["id": id, "type": "task",
                 "title": task.title, "owner": task.owner, "date": day,
-                "done": done.contains(task.id)]]
+                "done": done.contains(task.id), "priority": task.id == "2" ? "high" : "normal"]]
         }
         guard let raw = try? JSONSerialization.data(withJSONObject: objects),
               let rows = try? JSONDecoder().decode([NestRow].self, from: raw),
