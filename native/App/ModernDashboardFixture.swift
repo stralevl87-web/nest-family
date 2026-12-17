@@ -8,6 +8,16 @@ import WidgetKit
 @MainActor
 struct ModernDashboardFixture: View {
     @ObservedObject private var companion = DemoPhoneCompanion.shared
+    let family: FamilyBetaSession?
+    let exit: (() -> Void)?
+    init(family: FamilyBetaSession? = nil, exit: (() -> Void)? = nil) {
+        self.family = family; self.exit = exit
+    }
+    @State private var confirmSync = false
+    @State private var familyStatus = ""
+    @State private var pending = 0
+    @State private var conflict: NestStoredConflict?
+    @State private var showConflict = false
     @State private var rows: [NestVisibleRecord] = []
     @State private var owner = "all"
     @State private var selectedDate = Date()
@@ -60,16 +70,16 @@ struct ModernDashboardFixture: View {
         .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
         .task {
             await load()
-            DemoPhoneCompanion.shared.activate()
+            if family == nil { DemoPhoneCompanion.shared.activate() }
         }
         .onReceive(NotificationCenter.default.publisher(for: DemoPhoneCompanion.changed)) { _ in
-            Task { await load() }
+            if family == nil { Task { await load() } }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await load() } }
         }
         .onOpenURL { url in
-            guard url.scheme == "nest-family", url.host == "demo",
+            guard family == nil, url.scheme == "nest-family", url.host == "demo",
                   url.query == nil, url.fragment == nil, url.user == nil,
                   url.password == nil, url.port == nil,
                   owners.contains(String(url.path.dropFirst())),
@@ -147,7 +157,7 @@ struct ModernDashboardFixture: View {
 
     private var notice: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Демо · данные только на устройстве", systemImage: "internaldrive")
+            Label(family == nil ? "Демо · данные только на устройстве" : "Семейная бета · очередь: \(pending)", systemImage: "internaldrive")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if busy { ProgressView().accessibilityLabel("Загрузка") }
@@ -297,6 +307,7 @@ struct ModernDashboardFixture: View {
 
     private var settings: some View {
         Form {
+            if family == nil {
             Section("Связь с Apple Watch") {
                 Text(companion.diagnostic).font(.footnote)
                 Text(companion.requestStatus).font(.footnote)
@@ -306,6 +317,7 @@ struct ModernDashboardFixture: View {
                 NavigationLink("Тест виджета") { DemoActionScreen() }
                 Text("Виджет «NEST · Задачи» использует текущие дела деморежима. Старый тест остаётся отдельным.").font(.footnote)
             }
+            }
             Section("Оформление") {
                 Picker("Тема", selection: $appearance) {
                     Text("Как в системе").tag(0)
@@ -313,11 +325,30 @@ struct ModernDashboardFixture: View {
                     Text("Тёмная").tag(2)
                 }
             }
+            if family == nil {
             Section("Напоминания") {
                 NavigationLink("Локальные уведомления") { DemoReminderScreen() }
             }
             Section("Синхронизация") {
                 NavigationLink("Тест двух устройств") { DemoSyncScreen() }
+            }
+            } else {
+                Section("Семейная синхронизация") {
+                    Text(familyStatus).font(.footnote)
+                    Text("В очереди: \(pending)")
+                    Button("Обновить из облака") { Task { await familyAction(sync: false) } }.disabled(busy)
+                    Button("Отправить изменения") { confirmSync = true }.disabled(busy || pending == 0 || conflict != nil)
+                        .confirmationDialog("Отправить локальные изменения в настоящую семейную базу?", isPresented: $confirmSync, titleVisibility: .visible) {
+                            Button("Подтвердить отправку") { Task { await familyAction(sync: true) } }
+                            Button("Отмена", role: .cancel) {}
+                        }
+                    if let conflict {
+                        NavigationLink("Разрешить конфликт") {
+                            familyConflict(conflict)
+                        }
+                    }
+                    Text("Автоматическая запись пока отключена. Реальные данные не передаются в тестовые виджеты и часы.").font(.caption)
+                }
             }
             Section("Данные") {
                 NavigationLink("Поиск по всем делам") {
@@ -336,9 +367,12 @@ struct ModernDashboardFixture: View {
                         Text("\(rows.filter { $0.record.row.data.deleted == true }.count)").foregroundStyle(.secondary)
                     }
                 }
-                NavigationLink("Резервные копии") { DemoBackupScreen() }
-                Label("Изолированное демо", systemImage: "lock.shield")
-                Text("Изменения сохраняются локально. Семейная база и рабочее приложение не затрагиваются.")
+                if family == nil {
+                    NavigationLink("Резервные копии") { DemoBackupScreen() }
+                    Label("Изолированное демо", systemImage: "lock.shield")
+                    Text("Изменения сохраняются локально. Семейная база и рабочее приложение не затрагиваются.")
+                }
+                if let exit { Button("Вернуться к тестам") { exit() }.disabled(busy) }
                 Button("Перечитать локальные данные") { Task { await load() } }.disabled(busy)
             }
         }.navigationTitle("Настройки")
@@ -430,11 +464,79 @@ struct ModernDashboardFixture: View {
         }
     }
 
+    private func access(_ operation: (NestLocalWorkspace) async throws -> [NestVisibleRecord]) async throws -> [NestVisibleRecord] {
+        if let family {
+            let result = try await family.access(operation)
+            updateFamilyState(family)
+            return result
+        }
+        return try await SharedDemoWorkspace.access { try await operation($0) }
+    }
+
+    private func updateFamilyState(_ family: FamilyBetaSession) {
+        pending = family.pending
+        conflict = family.conflict
+        familyStatus = family.status
+    }
+
+    private func familyAction(sync: Bool) async {
+        guard let family, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            if sync { rows = try await family.sync() }
+            else { rows = try await family.refresh() }
+            updateFamilyState(family)
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+            if family.closed { rows = []; ready = false }
+            else if let current = try? await family.workspace.restore() { rows = current }
+            try? await family.inspect()
+            updateFamilyState(family)
+            familyStatus = "Не подтверждено: " + error.localizedDescription
+        }
+    }
+
+    private func familyConflict(_ reviewed: NestStoredConflict) -> some View {
+        Form {
+            Section("Локальная версия") {
+                Text(String(decoding: (reviewed.stagedDraft ?? reviewed.operation).payload, as: UTF8.self)).font(.caption.monospaced()).textSelection(.enabled)
+            }
+            Section("Ответ сервера") {
+                Text(String(decoding: reviewed.rawResponse, as: UTF8.self)).font(.caption.monospaced()).textSelection(.enabled)
+            }
+            Section {
+                Text("Выбирается вся запись. Обе версии сохраняются в истории. Если серверная версия уже изменилась, выбор будет отклонён.")
+                Button("Выбрать версию") { showConflict = true }.disabled(busy || conflict == nil)
+                    .confirmationDialog("Какую версию оставить?", isPresented: $showConflict) {
+                        Button("Серверную") { Task { await resolveFamily(reviewed, remote: true) } }
+                        Button("Локальную", role: .destructive) { Task { await resolveFamily(reviewed, remote: false) } }
+                        Button("Отмена", role: .cancel) {}
+                    }
+                Text(familyStatus).font(.footnote)
+            }
+        }.navigationTitle("Конфликт")
+    }
+
+    private func resolveFamily(_ reviewed: NestStoredConflict, remote: Bool) async {
+        guard let family, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            rows = try await family.resolve(reviewed, remote: remote)
+            updateFamilyState(family)
+        } catch {
+            if family.closed { rows = []; ready = false }
+            familyStatus = error.localizedDescription
+        }
+    }
+
     private func setDeleted(_ record: NestVisibleRecord, deleted: Bool) async throws {
         guard ready, !busy else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
-        rows = try await SharedDemoWorkspace.access { workspace in
+        rows = try await access { workspace in
             try await workspace.setDeleted(of: record, deleted: deleted)
         }
     }
@@ -448,10 +550,15 @@ struct ModernDashboardFixture: View {
         busy = true
         defer { busy = false }
         do {
-            rows = try await SharedDemoWorkspace.access(prepare: true) { active in
-                let restored = try await active.restore()
-                if restored.isEmpty { return try await active.acceptRead(Self.seed()) }
-                return restored
+            if let family {
+                rows = try await family.access { try await $0.restore() }
+                updateFamilyState(family)
+            } else {
+                rows = try await SharedDemoWorkspace.access(prepare: true) { active in
+                    let restored = try await active.restore()
+                    if restored.isEmpty { return try await active.acceptRead(Self.seed()) }
+                    return restored
+                }
             }
             ready = true
             error = nil
@@ -462,7 +569,7 @@ struct ModernDashboardFixture: View {
         guard !busy, ready else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
-        rows = try await SharedDemoWorkspace.access { workspace in
+        rows = try await access { workspace in
             if let record { return try await workspace.saveFields(of: record, fields: fields) }
             return try await workspace.createTask(type: type, fields: fields)
         }
@@ -472,21 +579,21 @@ struct ModernDashboardFixture: View {
         guard !busy, ready else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
-        rows = try await SharedDemoWorkspace.access { try await $0.createList(title: title, parent: parent) }
+        rows = try await access { try await $0.createList(title: title, parent: parent) }
     }
 
     private func updateList(_ record: NestVisibleRecord, _ title: String?, _ done: Bool?) async throws {
         guard !busy, ready else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
-        rows = try await SharedDemoWorkspace.access { try await $0.saveList(of: record, title: title, done: done) }
+        rows = try await access { try await $0.saveList(of: record, title: title, done: done) }
     }
 
     private func saveExtras(_ record: NestVisibleRecord, extras: NestTaskExtras) async throws {
         guard !busy, ready else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
-        rows = try await SharedDemoWorkspace.access { try await $0.saveExtras(of: record, extras: extras) }
+        rows = try await access { try await $0.saveExtras(of: record, extras: extras) }
     }
 
     private func toggle(_ record: NestVisibleRecord, completed: Bool, on selectedDay: String) async {
@@ -494,7 +601,7 @@ struct ModernDashboardFixture: View {
         busy = true
         defer { busy = false }
         do {
-            rows = try await SharedDemoWorkspace.access { try await $0.saveCompletion(of: record, completed: completed, day: selectedDay) }
+            rows = try await access { try await $0.saveCompletion(of: record, completed: completed, day: selectedDay) }
             error = nil
         } catch { self.error = error.localizedDescription }
     }
