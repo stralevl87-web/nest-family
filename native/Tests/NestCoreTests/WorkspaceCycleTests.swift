@@ -3,7 +3,7 @@ import XCTest
 @testable import NestCore
 
 /// Simulates the expected revision/nonce contract, not the deployed database.
-private actor SyntheticNestServer: NestWriteTransport {
+private actor SyntheticNestServer: NestWorkspaceTransport {
     let id: String
     private var revision: Int
     private var payload: Data
@@ -28,6 +28,8 @@ private actor SyntheticNestServer: NestWriteTransport {
     func read() -> Data {
         Data("[{\"id\":\"\(id)\",\"rev\":\(revision),\"data\":".utf8) + payload + Data("}]".utf8)
     }
+
+    func readRaw() async throws -> Data { read() }
 
     func send(_ request: NestWriteRequest) async throws -> Data {
         calls += 1
@@ -61,6 +63,35 @@ final class WorkspaceCycleTests: XCTestCase {
     private func identity() throws -> NestAccountIdentity {
         let session = try JSONDecoder().decode(NestSession.self, from: Data(#"{"access_token":"synthetic","refresh_token":"synthetic","expires_in":3600,"user":{"id":"00000000-0000-4000-8000-000000000011"}}"#.utf8))
         return try NestAccountIdentity(project: "https://fixture.supabase.co", authenticatedSession: session)
+    }
+
+    func testBoundedCycleAndTwoDeviceConflictReview() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let account = try identity()
+        let server = SyntheticNestServer(id: id, revision: 1, payload: payload("Initial"))
+        let a = NestLocalWorkspace(root: root.appendingPathComponent("A"), identity: account, transport: server)
+        let b = NestLocalWorkspace(root: root.appendingPathComponent("B"), identity: account, transport: server)
+        let first = try await a.syncCycle()
+        let second = try await b.syncCycle()
+        _ = try await a.saveEdit(of: XCTUnwrap(first.rows.first), title: "Local", notes: "A")
+        _ = try await b.saveEdit(of: XCTUnwrap(second.rows.first), title: "Remote", notes: "B")
+        let remote = try await b.syncCycle()
+        XCTAssertEqual(remote.accepted, 1)
+        XCTAssertEqual(remote.remaining, 0)
+        let rejected = try await a.syncCycle()
+        let conflict = try XCTUnwrap(rejected.conflict)
+        XCTAssertEqual(rejected.remaining, 1)
+        XCTAssertEqual(rejected.rows.first?.record.row.data.title, "Local")
+        XCTAssertEqual(rejected.rows.first?.remote?.row.data.title, "Remote")
+        _ = try await a.resolveConflict(nonce: conflict.operation.nonce, reviewedResponse: conflict.rawResponse,
+            choice: .submitReviewedPayload(conflict.operation.payload))
+        let confirmed = try await a.syncCycle()
+        XCTAssertEqual(confirmed.remaining, 0)
+        XCTAssertNil(confirmed.conflict)
+        XCTAssertEqual(confirmed.rows.first?.status, .cloudCopy)
+        let refreshed = try await b.syncCycle()
+        XCTAssertEqual(refreshed.rows.first?.record.row.data.title, "Local")
     }
 
     func testOfflineRestartLostReplyRetryAndCloudRead() async throws {
