@@ -277,6 +277,7 @@ struct ModernDashboardFixture: View {
         Form {
             Section("Связь с Apple Watch") {
                 Text(companion.diagnostic).font(.footnote)
+                Text(companion.requestStatus).font(.footnote)
                 Button("Проверить связь") { companion.activate() }
             }
             Section("Интерактивный виджет") {
