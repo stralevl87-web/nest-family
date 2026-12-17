@@ -53,6 +53,7 @@ final class WriteContractTests: XCTestCase {
         let r = try request()
         for json in [
             #"{"conflict":false,"rev":4}"#,
+            #"{"conflict":false,"rev":6}"#,
             #"{"conflict":false,"rev":-1}"#,
             #"{"conflict":true,"rev":4}"#,
             #"{"conflict":true,"rev":6,"item":null}"#,
