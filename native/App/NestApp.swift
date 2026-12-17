@@ -289,7 +289,7 @@ struct HomeView: View {
     private var agenda: [NestOccurrence] { NestCalendar.agenda(store.rows, day: NestCalendar.key(date), owner: owner) }
     private var tasks: [NestOccurrence] { agenda.filter { $0.row.data.type == "task" } }
     private var events: [NestOccurrence] { agenda.filter { $0.row.data.type == "event" } }
-    private var undated: [NestRow] { store.rows.filter { $0.data.type == "task" && $0.data.deleted != true && $0.data.done != true && ($0.data.date ?? "").isEmpty && (owner == "all" || $0.data.group == owner) } }
+    private var undated: [NestRow] { store.rows.filter { $0.data.type == "task" && $0.data.deleted != true && $0.data.done != true && ($0.data.date ?? "").isEmpty && (owner == "all" || $0.data.group == owner) }.sorted { NestCalendar.precedes($0, completed: false, $1, otherCompleted: false) } }
     var body: some View {
         NavigationStack {
             Group {
@@ -386,7 +386,8 @@ struct HomeView: View {
             Image(systemName: row.data.type == "event" ? "calendar" : (completed ? "checkmark.circle.fill" : "circle"))
                 .foregroundStyle(accent)
             VStack(alignment: .leading, spacing: 4) {
-                Text(row.data.title).strikethrough(completed)
+                Text(row.data.title).fontWeight(row.data.isImportant && !completed ? .semibold : .regular).strikethrough(completed)
+                if row.data.isImportant && !completed { Label("Важно", systemImage: "flag.fill").font(.caption).foregroundStyle(.orange) }
                 Text([row.data.time, names[row.data.group]].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
             }
