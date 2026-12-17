@@ -99,4 +99,36 @@ final class ExpenseLedgerTests: XCTestCase {
         XCTAssertThrowsError(try NestExpenseStore(root: path))
         XCTAssertEqual(try Data(contentsOf: file), bytes)
     }
+
+    func testFavoriteRepeatAndRefundRemainDistinct() async throws {
+        let path = root()
+        defer { try? FileManager.default.removeItem(at: path) }
+        let store = try NestExpenseStore(root: path)
+        let original = try NestExpense(day: "2026-12-01", minor: 700, currency: "BYN", category: "cafe")
+        try await store.add(original)
+        try await store.setFavorite(original.id, enabled: true)
+        let newID = try await store.repeatFavorite(original.id, day: "2026-12-02")
+        XCTAssertNotEqual(newID, original.id)
+        try await store.refund(newID, minor: 200, day: "2026-12-03")
+        let reopened = try NestExpenseStore(root: path)
+        let state = await reopened.snapshot()
+        XCTAssertEqual(state.favorites.map(\.id), [original.id])
+        XCTAssertEqual(state.active.count, 3)
+        XCTAssertEqual(state.active.first(where: { $0.refundOf == newID })?.minor, -200)
+    }
+    func testPauseDoesNotMoveOriginalSchedule() async throws {
+        let path = root()
+        defer { try? FileManager.default.removeItem(at: path) }
+        let store = try NestExpenseStore(root: path)
+        let recurring = try rule(start: "2026-12-07", cadence: .days, interval: 7)
+        try await store.addRule(recurring)
+        let before = try await store.catchUp(through: "2026-12-17")
+        XCTAssertEqual(before, 2)
+        let skipped = try await store.pause(recurring.id, from: "2026-12-18", through: "2026-12-25", today: "2026-12-17")
+        XCTAssertEqual(skipped, 1)
+        let after = try await store.catchUp(through: "2026-12-31")
+        XCTAssertEqual(after, 1)
+        let state = await store.snapshot()
+        XCTAssertEqual(state.active.map(\.day).sorted(), ["2026-12-07","2026-12-14","2026-12-28"])
+    }
 }
