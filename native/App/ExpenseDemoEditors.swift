@@ -18,6 +18,7 @@ struct ExpenseDemoEditor: View {
     @State private var payer: String
     @State private var exceptional: Bool
     @State private var details = false
+    @State private var allCategories = false
     @State private var saving = false
     @State private var error: String?
 
@@ -34,6 +35,15 @@ struct ExpenseDemoEditor: View {
         _exceptional = State(initialValue: existing?.exceptional ?? false)
     }
     private var valid: Bool { (try? NestExpenseInput.minor(amount, currency: currency)) != nil }
+    private var visibleCategories: [(String,String,String)] {
+        if allCategories { return ExpenseDemoCategories.items }
+        var keys: [String] = []
+        for key in [category] + model.ledger.active.suffix(40).reversed().map(\.category) + ExpenseDemoCategories.items.map(\.0) {
+            if !keys.contains(key) && ExpenseDemoCategories.items.contains(where: { $0.0 == key }) { keys.append(key) }
+            if keys.count == 6 { break }
+        }
+        return keys.compactMap { key in ExpenseDemoCategories.items.first { $0.0 == key } }
+    }
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -46,7 +56,7 @@ struct ExpenseDemoEditor: View {
                         }.pickerStyle(.menu)
                     }.padding(16).background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 16))
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                        ForEach(ExpenseDemoCategories.items, id: \.0) { item in
+                        ForEach(visibleCategories, id: \.0) { item in
                             Button {
                                 category = item.0; focused = false
                             } label: {
@@ -60,6 +70,8 @@ struct ExpenseDemoEditor: View {
                             }.buttonStyle(.plain).accessibilityAddTraits(category == item.0 ? .isSelected : [])
                         }
                     }
+                    Button(allCategories ? "Свернуть категории" : "Все категории") { allCategories.toggle(); focused = false }
+                        .font(.caption).frame(maxWidth: .infinity, alignment: .trailing)
                     Picker("Расход", selection: $owner) {
                         ForEach(["a","d","g"], id: \.self) { Text(ExpenseDemoCategories.owners[$0] ?? $0).tag($0) }
                     }.pickerStyle(.segmented)
