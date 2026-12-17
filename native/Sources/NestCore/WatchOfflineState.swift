@@ -4,7 +4,8 @@ import Foundation
 /// as a confirmed phone change. No credentials, and no production transport.
 public struct NestWatchPendingEdit: Codable, Identifiable, Sendable {
     public let original: NestDemoCompanionTask
-    public var desired: Bool
+    public let desired: Bool
+    public var attempted: Bool
     public var id: String { original.id }
 }
 
@@ -51,13 +52,13 @@ public struct NestWatchOfflineState: Codable, Sendable {
             throw NestCloudError.invalidResponse
         }
         if let index = pending.firstIndex(where: { $0.id == id }) {
-            guard pending[index].original.token == task.token, pending[index].original.day == today else {
+            guard !pending[index].attempted, pending[index].original.token == task.token, pending[index].original.day == today else {
                 throw NestCloudError.invalidResponse
             }
             pending.remove(at: index)
         } else {
             guard pending.count < 100 else { throw NestCloudError.invalidResponse }
-            pending.append(.init(original: task, desired: !task.completed))
+            pending.append(.init(original: task, desired: !task.completed, attempted: false))
         }
     }
 
@@ -81,8 +82,17 @@ public struct NestWatchOfflineState: Codable, Sendable {
         }
     }
 
-    /// Explicit local discard, no phone write.
-    public mutating func discard(id: String) { pending.removeAll { $0.id == id } }
+    public mutating func markAttempted(id: String) throws {
+        guard let i = pending.firstIndex(where: { $0.id == id }) else { throw NestCloudError.invalidResponse }
+        pending[i].attempted = true
+    }
+
+    /// Discard only a conflict after an explicit user decision. An uncertain
+    /// in-flight edit cannot be undone locally as if it never reached the phone.
+    public mutating func discardConflict(id: String, today: String) throws {
+        guard conflicts(today: today).contains(where: { $0.id == id }) else { throw NestCloudError.invalidResponse }
+        pending.removeAll { $0.id == id }
+    }
 
     public func encode() throws -> Data {
         guard valid else { throw NestCloudError.invalidResponse }
