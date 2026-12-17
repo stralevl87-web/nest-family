@@ -1,10 +1,6 @@
 name: NEST native CI
+# Run only when explicitly requested; local development commits must not trigger email noise.
 on:
-  push:
-    branches: ['native/**']
-    paths: ['native/**', '!native/PROJECT_STATUS.md', '!native/README.md', '.github/workflows/native-ci.yml']
-  pull_request:
-    paths: ['native/**', '!native/PROJECT_STATUS.md', '!native/README.md', '.github/workflows/native-ci.yml']
   workflow_dispatch:
 permissions:
   contents: read
