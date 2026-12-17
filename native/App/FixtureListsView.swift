@@ -8,6 +8,7 @@ struct FixtureListsView: View {
     let busy: Bool
     let create: (String, String?) async throws -> Void
     let update: (NestVisibleRecord, String?, Bool?) async throws -> Void
+    let remove: (NestVisibleRecord) -> Void
     @State private var parent: String?
     @State private var title = ""
     @State private var editing: NestVisibleRecord?
@@ -37,6 +38,7 @@ struct FixtureListsView: View {
                     Text(selected.record.row.data.title).font(.title2.bold())
                     Text("\(entries.filter { $0.record.row.data.done == true }.count) из \(entries.count) выполнено").font(.caption)
                     Button("Переименовать") { editing = selected }.disabled(blocked(selected))
+                    Button("В корзину", role: .destructive) { remove(selected) }.disabled(blocked(selected))
                 }
                 Section("Пункты") {
                     ForEach(entries) { entry in
@@ -54,6 +56,7 @@ struct FixtureListsView: View {
                             Spacer()
                             if entry.status != .cloudCopy { Image(systemName: "internaldrive").foregroundStyle(.secondary) }
                         }
+                        .swipeActions { Button(role: .destructive) { remove(entry) } label: { Label("В корзину", systemImage: "trash") }.disabled(blocked(entry)) }
                     }
                 }
             } else {
