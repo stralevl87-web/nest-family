@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WidgetKit
 import NestCore
 import Network
@@ -216,9 +217,24 @@ import Network
     }
 }
 
+#if DEBUG
+private final class NestDemoLaunchDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        let args = ProcessInfo.processInfo.arguments
+        let enabled = !args.contains("--normal-mode") && !args.contains("--offline-edit-fixture") &&
+            (args.contains("--modern-ui-fixture") || UserDefaults.standard.bool(forKey: "nest.debug.modern-demo-enabled"))
+        if enabled {
+            DemoPhoneCompanion.shared.activate()
+        }
+        return true
+    }
+}
+#endif
+
 @main struct NestApp: App {
     @StateObject private var store = FamilyStore()
     #if DEBUG
+    @UIApplicationDelegateAdaptor(NestDemoLaunchDelegate.self) private var demoLaunchDelegate
     private let modernDemo: Bool
     private let offlineDemo: Bool
     init() {
