@@ -55,13 +55,23 @@ final class FamilyBetaSession: ObservableObject {
     private func checkScope() async throws -> UUID {
         guard !closed, let family = identity.familyID else { throw NestCloudError.unauthorized }
         if session.needsRefresh() {
-            let next = try await cloud.refresh(refreshToken: session.session.refreshToken)
-            guard identity.matchesRenewal(next) else { await close(); throw NestCloudError.sessionRejected }
-            session = .init(session: next)
-            try await transport.installRenewedSession(session)
+            do {
+                let next = try await cloud.refresh(refreshToken: session.session.refreshToken)
+                guard identity.matchesRenewal(next) else { await close(); throw NestCloudError.sessionRejected }
+                session = .init(session: next)
+                try await transport.installRenewedSession(session)
+            } catch NestCloudError.sessionRejected {
+                await close()
+                throw NestCloudError.sessionRejected
+            }
         }
-        guard try await cloud.familyScope(token: session.session.accessToken) == family else {
-            await close(); throw NestCloudError.unauthorized
+        do {
+            guard try await cloud.familyScope(token: session.session.accessToken) == family else {
+                await close(); throw NestCloudError.unauthorized
+            }
+        } catch NestCloudError.unauthorized {
+            await close()
+            throw NestCloudError.unauthorized
         }
         return family
     }
