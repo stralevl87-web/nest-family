@@ -44,6 +44,7 @@ public actor NestLocalWorkspace {
     private let outbox: NestOutboxFile
     private var busy = false
     private let coordinator: NestSyncCoordinator?
+    private let cycleTransport: (any NestWorkspaceTransport)?
 
     public init(root: URL, identity: NestAccountIdentity, transport: (any NestWriteTransport)? = nil) {
         self.identity = identity
@@ -52,6 +53,7 @@ public actor NestLocalWorkspace {
         let queue = NestOutboxFile(directory: directory, scope: identity.userID)
         outbox = queue
         coordinator = transport.map { NestSyncCoordinator(outbox: queue, transport: $0) }
+        cycleTransport = transport as? any NestWorkspaceTransport
     }
 
     private func visible() async throws -> [NestVisibleRecord] {
@@ -191,6 +193,30 @@ public actor NestLocalWorkspace {
         busy = true
         defer { busy = false }
         return try await coordinator.drain()
+    }
+
+    /// One bounded send/read cycle with the same injected transport and a
+    /// single workspace guard across all suspension points.
+    public func syncCycle() async throws -> NestWorkspaceSyncReport {
+        guard !busy, let coordinator, let cycleTransport else { throw NestCloudError.invalidResponse }
+        busy = true
+        defer { busy = false }
+        let result = try await coordinator.drain()
+        let accepted: Int
+        switch result {
+        case .drained(let count): accepted = count
+        case .conflict(let count, _, _, _): accepted = count
+        case .alreadyRunning: throw NestCloudError.invalidResponse
+        }
+        try Task.checkCancellation()
+        let raw = try await cycleTransport.readRaw()
+        try Task.checkCancellation()
+        let snapshot = try NestEditableSnapshot(scope: identity.userID, rawRead: raw)
+        try await snapshots.save(snapshot)
+        try await outbox.confirmSavedRead(from: snapshots)
+        let queue = try await outbox.load()
+        return NestWorkspaceSyncReport(rows: try await visible(), accepted: accepted,
+            remaining: queue.pending.count, conflict: queue.conflict)
     }
 
     public func currentConflict() async throws -> NestStoredConflict? {
