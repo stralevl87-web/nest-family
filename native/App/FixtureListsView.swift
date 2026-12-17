@@ -83,7 +83,7 @@ struct FixtureListsView: View {
                 }.disabled(working || busy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selected?.status == .reviewNeeded)
             }.listRowBackground(NestTheme.surface)
         }
-        .scrollContentBackground(.hidden).background(NestTheme.background)
+        .scrollContentBackground(.hidden).background { NestTheme.background.ignoresSafeArea() }
         .navigationTitle("Списки")
         .sheet(item: $editing) { item in
             FixtureRenameView(initial: item.record.row.data.title) { value in
@@ -121,7 +121,7 @@ struct FixtureRenameView: View {
             Form {
                 TextField("Название", text: $title).disabled(saving).listRowBackground(NestTheme.surface)
                 if let message { Text(message).foregroundStyle(.red) }
-            }.scrollContentBackground(.hidden).background(NestTheme.background).navigationTitle("Переименовать")
+            }.scrollContentBackground(.hidden).background { NestTheme.background.ignoresSafeArea() }.navigationTitle("Переименовать")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Закрыть") { if title != initial { discard = true } else { dismiss() } }.disabled(saving)
@@ -137,7 +137,7 @@ struct FixtureRenameView: View {
                         }.disabled(saving || title == initial || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
-                .confirmationDialog("Закрыть без сохранения?", isPresented: $discard) {
+                .alert("Закрыть без сохранения?", isPresented: $discard) {
                     Button("Не сохранять", role: .destructive) { dismiss() }
                     Button("Продолжить", role: .cancel) {}
                 }
