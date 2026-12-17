@@ -58,4 +58,32 @@ final class ExpenseMathTests: XCTestCase {
         }
         XCTAssertThrowsError(try NestExpenseInput.minor("1", currency: "JPY"))
     }
+
+    func testExpenseSearchSupportsBothDecimalSeparators() throws {
+        let purchase = try NestExpense(day: "2026-12-18", minor: 12550, currency: "BYN", category: "food", note: "Молоко")
+        let other = try row("2026-12-18", 112550)
+        let refund = try row("2026-12-18", -1250, refundOf: purchase.id)
+        for q in ["125", "125,5", "125.50", " 125,50 ", "молоко", "продукты", "BYN", ""] {
+            XCTAssertTrue(NestExpenseSearch.matches(purchase, query: q, categoryName: "Продукты"), q)
+        }
+        for q in ["125,05", "125.51", "125.500", "-125,50", "25"] {
+            XCTAssertFalse(NestExpenseSearch.matches(purchase, query: q, categoryName: "Продукты"), q)
+        }
+        XCTAssertFalse(NestExpenseSearch.matches(other, query: "125", categoryName: "Продукты"))
+        XCTAssertTrue(NestExpenseSearch.matches(refund, query: "-12,50", categoryName: "Продукты"))
+    }
+
+    func testCSVExactSignedAmountsAndEscaping() throws {
+        let purchase = try NestExpense(day: "2026-12-17", minor: 12550, currency: "BYN", category: "food", note: "=SUM(1;2)")
+        let refund = try NestExpense(day: "2026-12-18", minor: -1250, currency: "BYN", category: "food", note: "Возврат \"молоко\"", refundOf: purchase.id)
+        let data = NestExpenseExport.csv([refund, purchase])
+        XCTAssertEqual(Array(data.prefix(3)), [0xEF, 0xBB, 0xBF])
+        let csv = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(csv.contains("\"125,50\""))
+        XCTAssertTrue(csv.contains("\"-12,50\""))
+        XCTAssertTrue(csv.contains("\"'=SUM(1;2)\""))
+        XCTAssertTrue(csv.contains("\"Возврат \"\"молоко\"\"\""))
+        XCTAssertTrue(csv.contains(purchase.id.uuidString))
+        XCTAssertTrue(csv.hasSuffix("\r\n"))
+    }
 }
