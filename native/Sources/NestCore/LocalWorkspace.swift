@@ -133,6 +133,12 @@ public actor NestLocalWorkspace {
         try await change(selected) { try fields.edit($0) }
     }
 
+    /// A deleted parent hides its entries but does not modify them. Restore
+    /// the parent first; independently deleted entries remain in the trash.
+    public func setDeleted(of selected: NestVisibleRecord, deleted: Bool) async throws -> [NestVisibleRecord] {
+        try await change(selected) { try $0.setDeleted(deleted) }
+    }
+
     public func saveCompletion(of selected: NestVisibleRecord, completed: Bool, day: String) async throws -> [NestVisibleRecord] {
         try await change(selected) { try $0.setCompleted(completed, on: day) }
     }
