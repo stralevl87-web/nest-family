@@ -1,5 +1,6 @@
 name: NESTWatchFixture
 options:
+  preGenCommand: 'swift "$PWD/scripts/generate-brand.swift"'
   deploymentTarget:
     watchOS: "10.0"
 packages:
@@ -14,10 +15,11 @@ targets:
   NESTWatchFixture:
     type: application
     platform: watchOS
-    sources: [WatchFixture]
+    sources: [WatchFixture, Brand/watchOS.xcassets]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.stralevl87.nest.watchfixture
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: NEST Demo
         INFOPLIST_KEY_WKApplication: YES
