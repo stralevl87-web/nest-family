@@ -8,13 +8,19 @@ public struct NestDemoCompanionTask: Codable, Identifiable, Sendable {
     public let day: String
     public let token: String
     public let completed: Bool
-    public init(id: String, title: String, owner: String, day: String, token: String, completed: Bool) {
+    // Optional for compatibility with old watch caches and wire packets.
+    public let priority: String?
+    public let time: String?
+    public var important: Bool { priority == "high" }
+    public init(id: String, title: String, owner: String, day: String, token: String, completed: Bool, priority: String? = nil, time: String? = nil) {
         self.id = id; self.title = title; self.owner = owner; self.day = day
-        self.token = token; self.completed = completed
+        self.token = token; self.completed = completed; self.priority = priority; self.time = time
     }
     public var valid: Bool {
         UUID(uuidString: id) != nil && !title.isEmpty && title.count <= 180 &&
         ["a","d","g"].contains(owner) && NestCalendar.date(day) != nil &&
+        (priority == nil || priority == "normal" || priority == "high") &&
+        (time == nil || time == "" || NestCalendar.hasTime(time)) &&
         token.utf8.count == 64 && token.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 }
