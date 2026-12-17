@@ -3,11 +3,11 @@ import Foundation
 import NestCore
 
 /// In-process simulated server, never contacts Supabase or the internet.
-/// A response can be lost after a commit; repeated nonces return the exact
-/// original receipt. Two separate workspaces simulate two devices.
+/// Mirrors deployed last-nonce-per-record semantics. An intervening write
+/// replaces the receipt, so a late replay becomes a revision conflict.
 actor DemoSyncServer: NestWorkspaceTransport {
     private var records: [String: NestEditableRecord] = [:]
-    private var receipts: [UUID: (body: Data, reply: Data)] = [:]
+    private var receipts: [String: (nonce: UUID, body: Data, reply: Data)] = [:]
     private var loseNext = false
     private var available = true
 
@@ -33,7 +33,7 @@ actor DemoSyncServer: NestWorkspaceTransport {
     func send(_ request: NestWriteRequest) async throws -> Data {
         guard available else { throw URLError(.notConnectedToInternet) }
         let body = try request.rpcBody()
-        if let receipt = receipts[request.nonce] {
+        if let receipt = receipts[request.id], receipt.nonce == request.nonce {
             guard receipt.body == body else { throw NestCloudError.invalidResponse }
             return receipt.reply
         }
@@ -46,7 +46,7 @@ actor DemoSyncServer: NestWorkspaceTransport {
         let revision = base + 1
         records[request.id] = try NestEditableRecord(id: request.id, revision: revision, payload: request.originalPayload)
         let reply = Data("{\"conflict\":false,\"rev\":\(revision)}".utf8)
-        receipts[request.nonce] = (body, reply)
+        receipts[request.id] = (request.nonce, body, reply)
         if loseNext {
             loseNext = false
             throw URLError(.networkConnectionLost)
