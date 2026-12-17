@@ -67,6 +67,13 @@ public actor NestLocalWorkspace {
         return try await visible()
     }
 
+    public func backup() async throws -> NestWorkspaceBackup {
+        guard !busy else { throw NestCloudError.invalidResponse }
+        busy = true
+        defer { busy = false }
+        return try await NestWorkspaceBackup(identity: identity, snapshot: snapshots.load(), outbox: outbox.load())
+    }
+
     /// Inject a validated read response; no live transport here.
     public func acceptRead(_ data: Data, fetchedAt: Date = Date()) async throws -> [NestVisibleRecord] {
         guard !busy else { throw NestCloudError.invalidResponse }
