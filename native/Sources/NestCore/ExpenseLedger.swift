@@ -125,6 +125,23 @@ public actor NestExpenseStore {
         guard row.recurringKey == nil else { throw NestExpenseLedgerError.invalidState }
         var next = value; next.expenses.append(row); try commit(next)
     }
+    /// Edit an ordinary operation in place. Linked refunds and recurring
+    /// occurrences require their own correction workflow.
+    public func edit(_ row: NestExpense) throws {
+        guard let index = value.expenses.firstIndex(where: { $0.id == row.id }),
+              !value.deleted.contains(row.id), value.expenses[index].recurringKey == nil,
+              value.expenses[index].refundOf == nil, row.recurringKey == nil, row.refundOf == nil,
+              !value.expenses.contains(where: { $0.refundOf == row.id })
+        else { throw NestExpenseLedgerError.invalidState }
+        var next = value; next.expenses[index] = row; try commit(next)
+    }
+    public func endRule(_ id: UUID, on day: String) throws {
+        guard let index = value.rules.firstIndex(where: { $0.id == id }),
+              day >= value.rules[index].start,
+              value.rules[index].end == nil || day <= value.rules[index].end!
+        else { throw NestExpenseLedgerError.invalidState }
+        var next = value; next.rules[index] = try next.rules[index].ending(on: day); try commit(next)
+    }
     public func setDeleted(_ id: UUID, _ deleted: Bool) throws {
         guard value.expenses.contains(where: { $0.id == id }) else { throw NestExpenseLedgerError.missing }
         var next = value
