@@ -341,6 +341,9 @@ struct ModernDashboardFixture: View {
                 Text(companion.requestStatus).font(.footnote)
                 Button("Проверить связь") { companion.activate() }
             }
+            Section("Виджеты и устройства") {
+                NavigationLink("Установка и диагностика") { DeviceAcceptanceScreen() }
+            }
             Section("Интерактивный виджет") {
                 NavigationLink("Тест виджета") { DemoActionScreen() }
                 Text("Виджет «NEST · Задачи» использует текущие дела деморежима. Старый тест остаётся отдельным.").font(.footnote)
