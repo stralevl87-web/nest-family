@@ -95,6 +95,9 @@ struct ExpenseDemoScreen: View {
     @State private var deleting: NestExpense?
     @State private var lastAdded: UUID?
     @State private var showTrash = false
+    @State private var showTable = false
+    @State private var showCoverage = false
+    @State private var coverage = Date()
     private var today: String { ExpenseDemoModel.day() }
     private var month: String { String(today.prefix(7)) }
     private var range: NestExpenseRange? {
@@ -155,6 +158,22 @@ struct ExpenseDemoScreen: View {
         .sheet(item: $edit) { item in
             ExpenseDemoEditor(model: model, defaultCurrency: item.currency, defaultOwner: item.owner,
                               defaultDate: ExpenseDemoModel.date(item.day), existing: item)
+        }
+        .sheet(isPresented: $showCoverage) {
+            NavigationStack {
+                Form {
+                    DatePicker("Полный учёт ведётся с", selection: $coverage, in: ...Date(), displayedComponents: .date)
+                    Text("Укажите дату, начиная с которой учтены все расходы семьи. Неполные месяцы не участвуют в среднем.").font(.caption)
+                    Button("Сохранить") {
+                        Task { if await model.change({ try await $0.setCoverageStart(ExpenseDemoModel.day(coverage)) }) { showCoverage = false } }
+                    }.disabled(model.busy)
+                    Button("Не указано", role: .destructive) {
+                        Task { if await model.change({ try await $0.setCoverageStart(nil) }) { showCoverage = false } }
+                    }.disabled(model.busy)
+                }.scrollContentBackground(.hidden).background(NestTheme.background)
+                    .navigationTitle("Начало учёта")
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { showCoverage = false } } }
+            }.environment(\.timeZone, ExpenseDemoModel.timeZone)
         }
         .sheet(isPresented: $showRule) { ExpenseDemoRuleEditor(model: model, currency: currency) }
         .sheet(isPresented: $showBudget) { ExpenseDemoBudgetEditor(model: model, currency: currency, month: month) }
@@ -239,6 +258,10 @@ struct ExpenseDemoScreen: View {
                 Text("Недостаточно подтверждённой истории полных месяцев").font(.caption).foregroundStyle(.secondary)
             }
             Text("Текущий неполный месяц исключён").font(.caption).foregroundStyle(.secondary)
+            Button("Начало учёта" + (model.ledger.coverageStart.map { ": " + $0 } ?? "")) {
+                coverage = model.ledger.coverageStart.map { ExpenseDemoModel.date($0) } ?? Date()
+                showCoverage = true
+            }.font(.caption)
         }
     }
     private var budgetCard: some View {
@@ -290,6 +313,9 @@ struct ExpenseDemoScreen: View {
     private var history: some View {
         VStack(alignment: .leading, spacing: 10) {
             periodPicker
+            DisclosureGroup("Таблица по категориям", isExpanded: $showTable) {
+                categoryTable
+            }.padding(12).background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 14))
             TextField("Поиск по названию, сумме, категории", text: $query).textFieldStyle(.roundedBorder)
             let matches = periodRows.filter {
                 query.isEmpty || ($0.note + " " + ExpenseDemoCategories.name($0.category) + " " + money($0.minor)).localizedCaseInsensitiveContains(query)
@@ -305,6 +331,46 @@ struct ExpenseDemoScreen: View {
                     }.font(.subheadline)
                 }
             }.padding(12).background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+    private var categoryTable: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Последние 3 полных месяца · " + currency).font(.caption).foregroundStyle(.secondary)
+            if let range = try? NestExpenseCalendar.completedMonths(3, before: today) {
+                let rows = filtered.filter { range.contains($0.day) }
+                let start = ExpenseDemoModel.date(range.start)
+                let months = (0..<3).compactMap { offset -> String? in
+                    var cal = Calendar(identifier: .gregorian); cal.timeZone = ExpenseDemoModel.timeZone
+                    return cal.date(byAdding: .month, value: offset, to: start).map { String(ExpenseDemoModel.day($0).prefix(7)) }
+                }
+                ScrollView(.horizontal) {
+                    Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 8) {
+                        GridRow {
+                            Text("Категория").gridColumnAlignment(.leading)
+                            ForEach(months, id: \.self) { Text(String($0.suffix(2))).font(.caption.bold()) }
+                        }
+                        Divider()
+                        ForEach(Set(rows.map(\.category)).sorted(), id: \.self) { cat in
+                            GridRow {
+                                Text(ExpenseDemoCategories.name(cat)).gridColumnAlignment(.leading)
+                                ForEach(months, id: \.self) { m in
+                                    Text(sum(rows.filter { $0.category == cat && $0.day.hasPrefix(m) }).map { NestExpenseInput.decimalString($0) } ?? "Ошибка").monospacedDigit()
+                                }
+                            }
+                        }
+                        Divider()
+                        GridRow {
+                            Text("Итого").bold().gridColumnAlignment(.leading)
+                            ForEach(months, id: \.self) { m in
+                                Text(sum(rows.filter { $0.day.hasPrefix(m) }).map { NestExpenseInput.decimalString($0) } ?? "Ошибка").bold().monospacedDigit()
+                            }
+                        }
+                    }.font(.caption)
+                }
+                if model.ledger.coverageStart == nil || (model.ledger.coverageStart ?? "") > range.start {
+                    Text("История может быть неполной. Нули означают отсутствие записей, а не подтверждённое отсутствие расходов.").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
         }
     }
     private func operationRow(_ row: NestExpense) -> some View {
