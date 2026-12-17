@@ -32,11 +32,11 @@ import NestCore
                             }
                         }.disabled(busy || working)
                     }
-                }
+                }.listRowBackground(NestTheme.surface)
             }
             if let message { Text(message).foregroundStyle(.red) }
-            Section { Text("Удаление обратимо. Повторяющиеся серии восстанавливаются целиком. Пункты удалённого списка сохраняются и снова появятся после восстановления списка.").font(.footnote) }
-        }.navigationTitle("Корзина")
+            Section { Text("Удаление обратимо. Повторяющиеся серии восстанавливаются целиком. Пункты удалённого списка сохраняются и снова появятся после восстановления списка.").font(.footnote) }.listRowBackground(NestTheme.surface)
+        }.scrollContentBackground(.hidden).background(NestTheme.background).navigationTitle("Корзина")
     }
     private func kind(_ record: NestVisibleRecord) -> String {
         switch record.record.row.data.type {
