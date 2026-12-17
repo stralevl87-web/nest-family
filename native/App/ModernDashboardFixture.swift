@@ -291,7 +291,11 @@ struct ModernDashboardFixture: View {
                     Text("Тёмная").tag(2)
                 }
             }
+            Section("Напоминания") {
+                NavigationLink("Локальные уведомления") { DemoReminderScreen() }
+            }
             Section("Данные") {
+                NavigationLink("Резервные копии") { DemoBackupScreen() }
                 Label("Изолированное демо", systemImage: "lock.shield")
                 Text("Изменения сохраняются локально. Семейная база и рабочее приложение не затрагиваются.")
                 Button("Перечитать локальные данные") { Task { await load() } }.disabled(busy)
