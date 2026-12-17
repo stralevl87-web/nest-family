@@ -22,7 +22,7 @@ func render(_ size: Int, to url: URL, mac: Bool) throws {
     if mac {
         ctx.clear(CGRect(x: 0, y: 0, width: 128, height: 128))
         ctx.translateBy(x: 7, y: 7)
-        ctx.scaleBy(x: 114/128, y: 114/128)
+        ctx.scaleBy(x: 114.0/128.0, y: 114.0/128.0)
         ctx.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: 128, height: 128), cornerWidth: 28, cornerHeight: 28, transform: nil))
         ctx.clip()
     }
@@ -71,7 +71,7 @@ for platform in ["iOS","watchOS","macOS"] {
     } else {
         let filename = "Nest-1024.png"
         try render(1024,to:set.appendingPathComponent(filename),mac:false)
-        images = [["idiom":"universal","platform":platform,"size":"1024x1024","filename":filename]]
+        images = [["idiom":"universal","platform":platform.lowercased(),"size":"1024x1024","filename":filename]]
     }
     try json(["info":info,"images":images],at:set.appendingPathComponent("Contents.json"))
 }
