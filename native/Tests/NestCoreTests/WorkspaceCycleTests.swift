@@ -7,7 +7,7 @@ private actor SyntheticNestServer: NestWorkspaceTransport {
     let id: String
     private var revision: Int
     private var payload: Data
-    private var receipts: [UUID: (body: Data, response: Data)] = [:]
+    private var receipt: (nonce: UUID, body: Data, response: Data)?
     private var loseNextReply = false
     private(set) var commits = 0
     private(set) var calls = 0
@@ -23,6 +23,7 @@ private actor SyntheticNestServer: NestWorkspaceTransport {
     func editFromAnotherDevice(_ data: Data) {
         revision += 1
         payload = data
+        receipt = nil
     }
 
     func read() -> Data {
@@ -35,7 +36,7 @@ private actor SyntheticNestServer: NestWorkspaceTransport {
         calls += 1
         let body = try request.rpcBody()
         guard request.id == id else { throw NestCloudError.invalidResponse }
-        if let previous = receipts[request.nonce] {
+        if let previous = receipt, previous.nonce == request.nonce {
             guard previous.body == body else { throw NestCloudError.invalidResponse }
             return previous.response
         }
@@ -46,7 +47,7 @@ private actor SyntheticNestServer: NestWorkspaceTransport {
         payload = request.originalPayload
         commits += 1
         let response = Data("{\"conflict\":false,\"rev\":\(revision)}".utf8)
-        receipts[request.nonce] = (body, response)
+        receipt = (request.nonce, body, response)
         if loseNextReply {
             loseNextReply = false
             throw URLError(.networkConnectionLost)
@@ -92,6 +93,29 @@ final class WorkspaceCycleTests: XCTestCase {
         XCTAssertEqual(confirmed.rows.first?.status, .cloudCopy)
         let refreshed = try await b.syncCycle()
         XCTAssertEqual(refreshed.rows.first?.record.row.data.title, "Local")
+    }
+
+    func testLostReplyThenOtherDeviceWriteBecomesConflict() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let account = try identity()
+        let server = SyntheticNestServer(id: id, revision: 3, payload: payload("Initial"))
+        let a = NestLocalWorkspace(root: root.appendingPathComponent("A"), identity: account, transport: server)
+        let b = NestLocalWorkspace(root: root.appendingPathComponent("B"), identity: account, transport: server)
+        let start = try await a.syncCycle()
+        _ = try await a.saveEdit(of: XCTUnwrap(start.rows.first), title: "Local", notes: "Keep")
+        await server.loseReplyAfterCommit()
+        do { _ = try await a.syncCycle(); XCTFail("Expected lost response") } catch {}
+        let remote = try await b.syncCycle()
+        _ = try await b.saveEdit(of: XCTUnwrap(remote.rows.first), title: "New remote", notes: "B")
+        _ = try await b.syncCycle()
+        let retry = try await a.syncCycle()
+        XCTAssertEqual(retry.remaining, 1)
+        XCTAssertNotNil(retry.conflict)
+        XCTAssertEqual(retry.rows.first?.record.row.data.title, "Local")
+        XCTAssertEqual(retry.rows.first?.remote?.row.data.title, "New remote")
+        let commits = await server.commits
+        XCTAssertEqual(commits, 2)
     }
 
     func testOfflineRestartLostReplyRetryAndCloudRead() async throws {
