@@ -65,13 +65,19 @@ struct ModernDashboardFixture: View {
             }
             NavigationStack {
                 FixtureListsView(rows: rows, busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 })
+                    .toolbarBackground(NestTheme.background, for: .navigationBar)
+                    .toolbarBackground(.visible, for: .navigationBar)
                     .toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
             }.tabItem { Label("Списки", systemImage: "list.bullet") }.tag(4)
             if family == nil {
                 NavigationStack { ExpenseDemoScreen() }
                     .tabItem { Label("Расходы", systemImage: "wallet.bifold") }.tag(5)
             }
-            NavigationStack { settings }
+            NavigationStack {
+                settings
+                    .toolbarBackground(NestTheme.background, for: .navigationBar)
+                    .toolbarBackground(.visible, for: .navigationBar)
+            }
                 .tabItem { Label(family == nil ? "Ещё" : "Настройки", systemImage: "gearshape") }.tag(3)
         }
         .tint(accent)
@@ -393,7 +399,7 @@ struct ModernDashboardFixture: View {
                     Text("В очереди: \(pending)")
                     Button("Обновить из облака") { Task { await familyAction(sync: false) } }.disabled(busy)
                     Button("Отправить изменения") { confirmSync = true }.disabled(busy || pending == 0 || conflict != nil)
-                        .confirmationDialog("Отправить локальные изменения в настоящую семейную базу?", isPresented: $confirmSync, titleVisibility: .visible) {
+                        .alert("Отправить локальные изменения в настоящую семейную базу?", isPresented: $confirmSync) {
                             Button("Подтвердить отправку") { Task { await familyAction(sync: true) } }
                             Button("Отмена", role: .cancel) {}
                         }
@@ -424,7 +430,9 @@ struct ModernDashboardFixture: View {
                 if let exit { Button("Вернуться к тестам") { exit() }.disabled(busy) }
                 Button("Перечитать локальные данные") { Task { await load() } }.disabled(busy)
             }.listRowBackground(NestTheme.surface)
-        }.scrollContentBackground(.hidden).background(NestTheme.background).navigationTitle("Настройки")
+        }.scrollContentBackground(.hidden)
+            .background { NestTheme.background.ignoresSafeArea() }
+            .navigationTitle("Настройки")
     }
 
     private func occurrenceRow(_ item: NestOccurrence) -> some View {
@@ -558,7 +566,7 @@ struct ModernDashboardFixture: View {
             Section {
                 Text("Выбирается вся запись. Обе версии сохраняются в истории. Если серверная версия уже изменилась, выбор будет отклонён.")
                 Button("Выбрать версию") { showConflict = true }.disabled(busy || conflict == nil)
-                    .confirmationDialog("Какую версию оставить?", isPresented: $showConflict) {
+                    .alert("Какую версию оставить?", isPresented: $showConflict) {
                         Button("Серверную") { Task { await resolveFamily(reviewed, remote: true) } }
                         Button("Локальную", role: .destructive) { Task { await resolveFamily(reviewed, remote: false) } }
                         Button("Отмена", role: .cancel) {}
