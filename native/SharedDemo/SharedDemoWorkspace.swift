@@ -25,6 +25,8 @@ struct DemoWidgetTask: Identifiable {
     let day: String
     let token: String
     let completed: Bool
+    let important: Bool
+    let time: String?
 
     init(_ row: NestVisibleRecord, day: String) {
         id = row.id
@@ -32,6 +34,8 @@ struct DemoWidgetTask: Identifiable {
         owner = row.record.row.data.group
         self.day = day
         completed = row.record.row.data.completed(on: day)
+        important = row.record.row.data.isImportant
+        time = row.record.row.data.time
         var bytes = Data("\(row.id)|\(day)|\(row.record.baseRevision)|\(row.localNonce?.uuidString ?? "-")|".utf8)
         bytes.append(row.record.payload)
         token = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
