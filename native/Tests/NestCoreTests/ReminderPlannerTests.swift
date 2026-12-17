@@ -26,6 +26,14 @@ final class ReminderPlannerTests: XCTestCase {
         XCTAssertEqual(local.occurrences.first?.fireAt, try date("2026-12-16", hour: 10))
     }
 
+    func testUnconfirmedNewTaskOnlyInIsolatedFixture() throws {
+        let original = try record(99, fields: #""type":"task","owner":"g","date":"2026-12-16","reminderTime":"10:00""#)
+        let local = try NestEditableRecord(id: original.row.id, revision: 0, payload: original.payload)
+        let now = try date("2026-12-16", hour: 8)
+        XCTAssertEqual(try NestReminderPlanner.plan(records: [local], person: "a", delivery: .isolatedFixture, now: now).occurrences.count, 1)
+        XCTAssertTrue(try NestReminderPlanner.plan(records: [local], person: "a", delivery: .nativeOnlyConfirmed, now: now).occurrences.isEmpty)
+    }
+
     func testOwnerRecurrenceCompletionAndEventDayBefore() throws {
         let recurring = try record(1, fields: #""type":"task","owner":"a","date":"2026-12-16","repeat":"daily","repeatUntil":"2026-12-18","completedDates":["2026-12-16"],"reminderTime":"10:00""#)
         let other = try record(2, fields: #""type":"task","owner":"d","date":"2026-12-16","reminderTime":"09:00""#)
