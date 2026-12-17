@@ -14,6 +14,8 @@ import NestCore
     @Published private(set) var error: String?
     @Published private(set) var diagnostic = "Сеанс ещё не активирован"
     private var generation = UUID()
+    private var timeoutTask: Task<Void, Never>?
+    @Published private(set) var requestStatus = "Запросов ещё не было"
 
     private func inspect(_ session: WCSession = .default) {
         reachable = session.activationState == .activated && session.isReachable
@@ -43,12 +45,25 @@ import NestCore
             let data = try request.encode()
             busy = true; error = nil
             let current = UUID(); generation = current
+            requestStatus = request.task == nil ? "Запрашиваю задачи…" : "Отправляю изменение…"
+            timeoutTask?.cancel()
+            timeoutTask = Task { [weak self] in
+                do { try await Task.sleep(nanoseconds: 12_000_000_000) } catch { return }
+                guard let self, self.generation == current, self.busy else { return }
+                self.generation = UUID()
+                self.busy = false
+                self.requestStatus = "Ответ не получен"
+                self.error = "iPhone не ответил. Обновите список перед повтором."
+            }
             WCSession.default.sendMessageData(data, replyHandler: { [weak self] data in
                 Task { @MainActor in self?.receive(data, generation: current) }
             }, errorHandler: { [weak self] _error in
                 Task { @MainActor in
                     guard let self, self.generation == current else { return }
+                    self.timeoutTask?.cancel()
+                    self.generation = UUID()
                     self.busy = false
+                    self.requestStatus = "Ошибка обмена"
                     self.error = "Нет подтверждения: \(String(_error.localizedDescription.prefix(160)))"
                 }
             })
@@ -57,7 +72,10 @@ import NestCore
 
     private func receive(_ data: Data, generation current: UUID) {
         guard generation == current else { return }
+        timeoutTask?.cancel()
+        generation = UUID()
         busy = false
+        requestStatus = "Ответ получен"
         do {
             let reply = try NestDemoCompanionReply.decode(data)
             if let message = reply.error { error = message; return }
@@ -98,6 +116,7 @@ private struct CompanionToday: View {
                     Text(model.diagnostic).font(.caption2).foregroundStyle(.secondary)
                     Button("Обновить") { model.refresh() }.disabled(model.busy)
                     if model.busy { ProgressView() }
+                    Text(model.requestStatus).font(.caption2).foregroundStyle(.secondary)
                     if let error = model.error { Text(error).font(.caption2).foregroundStyle(.orange) }
                     if model.loaded {
                         Text("\(visible.filter(\.completed).count)/\(visible.count)").font(.headline.monospacedDigit())
