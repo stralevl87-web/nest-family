@@ -316,6 +316,9 @@ struct ModernDashboardFixture: View {
             Section("Напоминания") {
                 NavigationLink("Локальные уведомления") { DemoReminderScreen() }
             }
+            Section("Синхронизация") {
+                NavigationLink("Тест двух устройств") { DemoSyncScreen() }
+            }
             Section("Данные") {
                 NavigationLink("Поиск по всем делам") {
                     FixtureSearchView(rows: rows, open: { record in
