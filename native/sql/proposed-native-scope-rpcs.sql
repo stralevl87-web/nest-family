@@ -1,9 +1,10 @@
--- Additive native RPCs. Review before deployment.
+-- Additive native RPCs for the inspected schema; deploy once in SQL Editor.
+-- CREATE (not OR REPLACE) fails atomically if these names/signatures already exist.
 -- Existing nest_read/nest_write, tables, PWA, jobs and records are unchanged.
 -- Pin family on each RPC, including concurrent membership changes.
 BEGIN;
 
-CREATE OR REPLACE FUNCTION public.nest_native_scope()
+CREATE FUNCTION public.nest_native_scope()
 RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
 AS $$
@@ -15,7 +16,7 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.nest_native_read(p_family uuid)
+CREATE FUNCTION public.nest_native_read(p_family uuid)
 RETURNS TABLE(id uuid, rev bigint, data jsonb)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
 AS $$
@@ -29,7 +30,7 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.nest_native_write(p_family uuid, p_id uuid, p_base bigint, p_data jsonb, p_nonce uuid)
+CREATE FUNCTION public.nest_native_write(p_family uuid, p_id uuid, p_base bigint, p_data jsonb, p_nonce uuid)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
 AS $$
