@@ -34,7 +34,7 @@ struct ModernDashboardFixture: View {
     @State private var ready = false
     @Environment(\.scenePhase) private var scenePhase
 
-    private let accent = Color(red: 0.24, green: 0.43, blue: 0.36)
+    private let accent = NestTheme.accent
     private let owners = ["all", "a", "d", "g"]
     private let names = ["all": "Все", "a": "Алексей", "d": "Диана", "g": "Общие"]
     private var day: String { NestCalendar.key(selectedDate) }
@@ -161,7 +161,7 @@ struct ModernDashboardFixture: View {
                         .background {
                             if owner == key {
                                 RoundedRectangle(cornerRadius: 12)
-                                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                                    .fill(NestTheme.surface)
                             }
                         }
                         .contentShape(Rectangle())
@@ -171,7 +171,7 @@ struct ModernDashboardFixture: View {
             }
         }
         .padding(4)
-        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
+        .background(NestTheme.inset, in: RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Чьи дела")
     }
@@ -200,7 +200,7 @@ struct ModernDashboardFixture: View {
                 notice
             }.padding(16)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(NestTheme.background)
         .navigationTitle("Мой день")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -250,7 +250,7 @@ struct ModernDashboardFixture: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
+        .background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 22))
     }
 
     private var dayContent: some View {
@@ -283,7 +283,7 @@ struct ModernDashboardFixture: View {
                         ForEach(tasks.filter(\.completed)) { occurrenceRow($0) }
                     }
                     .padding(12)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                    .background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 14))
                 }
             }
         }
@@ -298,11 +298,11 @@ struct ModernDashboardFixture: View {
                     .datePickerStyle(.graphical)
                     .environment(\.locale, Locale(identifier: "ru"))
                     .padding(12)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+                    .background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 18))
                 if ready { dayContent }
             }.padding(16)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(NestTheme.background)
         .navigationTitle("Календарь")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -324,7 +324,7 @@ struct ModernDashboardFixture: View {
                 }
             }.padding(16)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(NestTheme.background)
         .navigationTitle("Без срока")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -465,7 +465,7 @@ struct ModernDashboardFixture: View {
         }
         .padding(10)
         .frame(minHeight: 56)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 15))
+        .background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 15))
         .overlay(alignment: .leading) {
             if item.isImportant && !completed {
                 Capsule().fill(Color.orange).frame(width: 3).padding(.vertical, 12).accessibilityHidden(true)
@@ -477,7 +477,7 @@ struct ModernDashboardFixture: View {
         Label(title, systemImage: icon).font(.subheadline)
             .foregroundStyle(.secondary)
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+            .background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func statusLabel(_ status: NestEditStatus) -> String {
