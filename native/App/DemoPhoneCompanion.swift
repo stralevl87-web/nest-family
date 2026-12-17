@@ -9,6 +9,7 @@ final class DemoPhoneCompanion: NSObject, ObservableObject, WCSessionDelegate {
     static let shared = DemoPhoneCompanion()
     static let changed = Notification.Name("NestSyntheticCompanionChanged")
     @Published private(set) var diagnostic = "Сеанс ещё не активирован"
+    @Published private(set) var requestStatus = "Запросов от часов ещё не было"
 
     @MainActor private func inspect(error: Error? = nil) {
         let session = WCSession.default
@@ -32,6 +33,7 @@ final class DemoPhoneCompanion: NSObject, ObservableObject, WCSessionDelegate {
     func session(_ session: WCSession, didReceiveMessageData messageData: Data,
                  replyHandler: @escaping (Data) -> Void) {
         Task { @MainActor in
+            self.requestStatus = "Запрос получен: \(messageData.count) байт"
             let reply: NestDemoCompanionReply
             do {
                 let request = try NestDemoCompanionRequest.decode(messageData)
@@ -48,7 +50,14 @@ final class DemoPhoneCompanion: NSObject, ObservableObject, WCSessionDelegate {
             } catch {
                 reply = NestDemoCompanionReply(tasks: [], error: String(error.localizedDescription.prefix(300)))
             }
-            replyHandler((try? reply.encode()) ?? Data())
+            do {
+                let encoded = try reply.encode()
+                self.requestStatus = reply.error.map { "Ответ с ошибкой: " + $0 } ?? "Отправлено задач: \(reply.tasks.count)"
+                replyHandler(encoded)
+            } catch {
+                self.requestStatus = "Ошибка формирования ответа: " + error.localizedDescription
+                replyHandler(Data())
+            }
         }
     }
 }
