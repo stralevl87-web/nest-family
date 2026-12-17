@@ -6,8 +6,10 @@ import Foundation
 public struct NestAccountIdentity: Equatable, Sendable {
     public let projectHost: String
     public let userID: UUID
+    public let familyID: UUID?
+    public var storageScope: UUID { familyID ?? userID }
 
-    public init(project: String, authenticatedSession: NestSession) throws {
+    public init(project: String, authenticatedSession: NestSession, familyID: UUID? = nil) throws {
         guard authenticatedSession.valid,
               let id = authenticatedSession.user.flatMap({ UUID(uuidString: $0.id) }),
               let components = URLComponents(string: project),
@@ -20,6 +22,7 @@ public struct NestAccountIdentity: Equatable, Sendable {
         else { throw NestCloudError.invalidResponse }
         projectHost = host
         userID = id
+        self.familyID = familyID
     }
 
     public func matchesRenewal(_ session: NestSession) -> Bool {
@@ -29,9 +32,11 @@ public struct NestAccountIdentity: Equatable, Sendable {
     /// Separate namespace for each project AND authenticated user.
     /// Root must be a private app-owned location.
     public func directory(in root: URL) -> URL {
-        root.appendingPathComponent("NestAccountsV1", isDirectory: true)
+        let account = root.appendingPathComponent("NestAccountsV1", isDirectory: true)
             .appendingPathComponent(projectHost, isDirectory: true)
             .appendingPathComponent(userID.uuidString.lowercased(), isDirectory: true)
+        guard let familyID else { return account }
+        return account.appendingPathComponent("families", isDirectory: true).appendingPathComponent(familyID.uuidString.lowercased(), isDirectory: true)
     }
 }
 
@@ -49,8 +54,8 @@ public actor NestLocalWorkspace {
     public init(root: URL, identity: NestAccountIdentity, transport: (any NestWriteTransport)? = nil) {
         self.identity = identity
         let directory = identity.directory(in: root)
-        snapshots = NestEditableSnapshotFile(directory: directory, scope: identity.userID)
-        let queue = NestOutboxFile(directory: directory, scope: identity.userID)
+        snapshots = NestEditableSnapshotFile(directory: directory, scope: identity.storageScope)
+        let queue = NestOutboxFile(directory: directory, scope: identity.storageScope)
         outbox = queue
         coordinator = transport.map { NestSyncCoordinator(outbox: queue, transport: $0) }
         cycleTransport = transport as? any NestWorkspaceTransport
@@ -59,7 +64,7 @@ public actor NestLocalWorkspace {
     private func visible() async throws -> [NestVisibleRecord] {
         let snapshot = try await snapshots.load()
         let queue = try await outbox.load()
-        return try NestOfflineProjection.rows(scope: identity.userID, snapshot: snapshot, queue: queue)
+        return try NestOfflineProjection.rows(scope: identity.storageScope, snapshot: snapshot, queue: queue)
     }
 
     public func restore() async throws -> [NestVisibleRecord] {
@@ -83,7 +88,7 @@ public actor NestLocalWorkspace {
         guard !busy else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
-        let snapshot = try NestEditableSnapshot(scope: identity.userID, fetchedAt: fetchedAt, rawRead: data)
+        let snapshot = try NestEditableSnapshot(scope: identity.storageScope, fetchedAt: fetchedAt, rawRead: data)
         try await snapshots.save(snapshot)
         try await outbox.confirmSavedRead(from: snapshots)
         return try await visible()
@@ -211,7 +216,7 @@ public actor NestLocalWorkspace {
         try Task.checkCancellation()
         let raw = try await cycleTransport.readRaw()
         try Task.checkCancellation()
-        let snapshot = try NestEditableSnapshot(scope: identity.userID, rawRead: raw)
+        let snapshot = try NestEditableSnapshot(scope: identity.storageScope, rawRead: raw)
         try await snapshots.save(snapshot)
         try await outbox.confirmSavedRead(from: snapshots)
         let queue = try await outbox.load()
@@ -240,7 +245,7 @@ public actor NestLocalWorkspace {
         if case .useRemote = choice {
             guard let snapshot = try await snapshots.load(),
                   snapshot.isFresh() else { throw NestCloudError.invalidResponse }
-            let record = try snapshot.records(scope: identity.userID)
+            let record = try snapshot.records(scope: identity.storageScope)
                 .first(where: { $0.row.id == conflict.operation.id })
             let revision = try conflict.revision
             // Missing-row semantics and concurrent remote changes require a
