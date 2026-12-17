@@ -44,7 +44,7 @@ final class DemoPhoneCompanion: NSObject, ObservableObject, WCSessionDelegate {
                 }
                 let tasks = try await SharedDemoWorkspace.tasks().prefix(100).map {
                     NestDemoCompanionTask(id: $0.id, title: $0.title, owner: $0.owner,
-                        day: $0.day, token: $0.token, completed: $0.completed)
+                        day: $0.day, token: $0.token, completed: $0.completed, priority: $0.important ? "high" : "normal", time: NestCalendar.hasTime($0.time) ? $0.time : nil)
                 }
                 reply = NestDemoCompanionReply(tasks: tasks)
             } catch {
