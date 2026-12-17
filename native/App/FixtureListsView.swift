@@ -31,7 +31,7 @@ struct FixtureListsView: View {
             Section {
                 Label("Демо · локальные данные", systemImage: "internaldrive").font(.caption).foregroundStyle(.secondary)
                 if let message { Text(message).foregroundStyle(.red) }
-            }
+            }.listRowBackground(NestTheme.surface)
             if let selected {
                 Section {
                     Button { parent = nil; title = "" } label: { Label("Все списки", systemImage: "chevron.left") }
@@ -39,7 +39,7 @@ struct FixtureListsView: View {
                     Text("\(entries.filter { $0.record.row.data.done == true }.count) из \(entries.count) выполнено").font(.caption)
                     Button("Переименовать") { editing = selected }.disabled(blocked(selected))
                     Button("В корзину", role: .destructive) { remove(selected) }.disabled(blocked(selected))
-                }
+                }.listRowBackground(NestTheme.surface)
                 Section("Пункты") {
                     ForEach(entries) { entry in
                         HStack {
@@ -58,7 +58,7 @@ struct FixtureListsView: View {
                         }
                         .swipeActions { Button(role: .destructive) { remove(entry) } label: { Label("В корзину", systemImage: "trash") }.disabled(blocked(entry)) }
                     }
-                }
+                }.listRowBackground(NestTheme.surface)
             } else {
                 Section("Семейные списки") {
                     ForEach(lists) { list in
@@ -70,7 +70,7 @@ struct FixtureListsView: View {
                             }
                         }
                     }
-                }
+                }.listRowBackground(NestTheme.surface)
             }
             Section(selected == nil ? "Новый список" : "Новый пункт") {
                 TextField("Название", text: $title).disabled(working || busy)
@@ -81,8 +81,9 @@ struct FixtureListsView: View {
                         await run { try await create(value, target); title = "" }
                     }
                 }.disabled(working || busy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selected?.status == .reviewNeeded)
-            }
+            }.listRowBackground(NestTheme.surface)
         }
+        .scrollContentBackground(.hidden).background(NestTheme.background)
         .navigationTitle("Списки")
         .sheet(item: $editing) { item in
             FixtureRenameView(initial: item.record.row.data.title) { value in
@@ -118,9 +119,9 @@ struct FixtureRenameView: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Название", text: $title).disabled(saving)
+                TextField("Название", text: $title).disabled(saving).listRowBackground(NestTheme.surface)
                 if let message { Text(message).foregroundStyle(.red) }
-            }.navigationTitle("Переименовать")
+            }.scrollContentBackground(.hidden).background(NestTheme.background).navigationTitle("Переименовать")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Закрыть") { if title != initial { discard = true } else { dismiss() } }.disabled(saving)
