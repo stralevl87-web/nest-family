@@ -88,6 +88,8 @@ struct ExpenseDemoScreen: View {
     @State private var from = Date()
     @State private var through = Date()
     @State private var query = ""
+    @State private var categoryFilter = "all"
+    @State private var showAllOverviewRows = false
     @State private var showAdd = false
     @State private var showRule = false
     @State private var showBudget = false
@@ -125,10 +127,7 @@ struct ExpenseDemoScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Демо · расходы только на этом iPhone").font(.caption).foregroundStyle(.secondary)
-                Picker("Раздел", selection: $page) {
-                    Text("Обзор").tag(0); Text("Календарь").tag(1)
-                    Text("История").tag(2); Text("Платежи").tag(3)
-                }.pickerStyle(.segmented)
+                sectionPicker
                 if let error = model.error { Text(error).font(.footnote).foregroundStyle(.red) }
                 if !model.ready {
                     Button("Загрузить") { Task { await model.load() } }.disabled(model.busy)
@@ -147,6 +146,7 @@ struct ExpenseDemoScreen: View {
         .navigationTitle("Расходы").navigationBarTitleDisplayMode(.inline)
         .tint(NestTheme.accent)
         .environment(\.timeZone, ExpenseDemoModel.timeZone)
+        .environment(\.locale, Locale(identifier: "ru_RU"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showAdd = true } label: { Image(systemName: "plus").frame(minWidth: 44, minHeight: 44) }
@@ -166,9 +166,6 @@ struct ExpenseDemoScreen: View {
         .sheet(item: $refund) { ExpenseRefundEditor(model: model, original: $0) }
         .sheet(item: $occurrence) { ExpenseOccurrenceEditor(model: model, event: $0) }
         .sheet(item: $pausing) { ExpensePauseEditor(model: model, rule: $0) }
-        .confirmationDialog("Завершить регулярный расход после сегодняшнего дня?", isPresented: Binding(get: { ending != nil }, set: { if !$0 { ending = nil } }), presenting: ending) { rule in
-            Button("Завершить", role: .destructive) { Task { await model.change { try await $0.endRule(rule.id, on: today) } } }
-        }
         .sheet(isPresented: $showCoverage) {
             NavigationStack {
                 Form {
@@ -187,38 +184,96 @@ struct ExpenseDemoScreen: View {
         }
         .sheet(isPresented: $showRule) { ExpenseDemoRuleEditor(model: model, currency: currency) }
         .sheet(isPresented: $showBudget) { ExpenseDemoBudgetEditor(model: model, currency: currency, month: month) }
-        .confirmationDialog("Переместить расход в корзину?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { row in
-            Button("В корзину", role: .destructive) { Task { await model.change { try await $0.setDeleted(row.id, true) } } }
+        .alert(ending != nil ? "Завершить регулярный расход?" : "Переместить расход в корзину?",
+               isPresented: Binding(get: { ending != nil || deleting != nil }, set: { if !$0 { ending = nil; deleting = nil } })) {
+            if let rule = ending {
+                Button("Завершить", role: .destructive) { Task { await model.change { try await $0.endRule(rule.id, on: today) } } }
+            } else if let row = deleting {
+                Button("В корзину", role: .destructive) { Task { await model.change { try await $0.setDeleted(row.id, true) } } }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            if let rule = ending { Text(rule.title + " · будущие платежи будут прекращены после сегодняшнего дня.") }
+            else if let row = deleting { Text(row.note.isEmpty ? ExpenseDemoCategories.name(row.category) : row.note) }
         }
     }
-    private var filters: some View {
-        VStack(spacing: 8) {
-            Picker("Чьи расходы", selection: $owner) {
-                ForEach(["all","a","d","g"], id: \.self) { key in Text(ExpenseDemoCategories.owners[key] ?? key).tag(key) }
-            }.pickerStyle(.segmented)
-            HStack {
-                Picker("Валюта", selection: $currency) {
-                    ForEach(NestExpenseInput.currencies, id: \.self) { Text($0).tag($0) }
-                }.pickerStyle(.menu)
-                Spacer()
-                if page != 3 { Toggle("Без крупных разовых", isOn: $ordinaryOnly).font(.caption).fixedSize() }
+    private var sectionPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Раздел расходов").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                sectionButton("Обзор", icon: "chart.pie", value: 0)
+                sectionButton("Календарь", icon: "calendar", value: 1)
+                sectionButton("История", icon: "list.bullet.rectangle", value: 2)
+                sectionButton("Платежи", icon: "repeat", value: 3)
             }
         }
     }
+    private func sectionButton(_ title: String, icon: String, value: Int) -> some View {
+        Button { page = value } label: {
+            Label(title, systemImage: icon).font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(page == value ? NestTheme.accent : Color.primary)
+                .background(page == value ? NestTheme.inset : NestTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(page == value ? NestTheme.accent : Color.clear, lineWidth: 1.5))
+        }.buttonStyle(.plain)
+            .accessibilityAddTraits(page == value ? .isSelected : [])
+    }
+    private var filters: some View {
+        card {
+            Label("Чьи расходы", systemImage: "person.2").font(.subheadline.weight(.semibold))
+            HStack(spacing: 4) {
+                ForEach(["all","a","d","g"], id: \.self) { key in
+                    Button { owner = key } label: {
+                        Text(ExpenseDemoCategories.owners[key] ?? key)
+                            .font(.subheadline.weight(owner == key ? .bold : .medium))
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(owner == key ? NestTheme.inset : Color.clear, in: Capsule())
+                            .foregroundStyle(owner == key ? NestTheme.accent : Color.primary)
+                            .overlay(Capsule().strokeBorder(owner == key ? NestTheme.accent : Color.clear, lineWidth: 1))
+                    }.buttonStyle(.plain)
+                        .accessibilityAddTraits(owner == key ? .isSelected : [])
+                }
+            }
+            HStack {
+                Label("Валюта", systemImage: "banknote")
+                Spacer()
+                Picker("Валюта", selection: $currency) {
+                    ForEach(NestExpenseInput.currencies, id: \.self) { Text($0).tag($0) }
+                }.pickerStyle(.menu)
+            }.font(.subheadline)
+            if page != 3 { Toggle("Без крупных разовых", isOn: $ordinaryOnly).font(.subheadline) }
+        }
+    }
     private var periodPicker: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Picker("Период", selection: $period) {
-                ForEach(Array(["Нед.","Мес.","Кв.","Год","Свой"].enumerated()), id: \.offset) { index, title in Text(title).tag(index) }
-            }.pickerStyle(.segmented)
+        card {
+            HStack {
+                Label("Период", systemImage: "calendar").font(.subheadline.weight(.semibold))
+                Spacer()
+                Picker("Период", selection: $period) {
+                    ForEach(Array(["Неделя","Месяц","Квартал","Год","Свой период"].enumerated()), id: \.offset) { index, title in Text(title).tag(index) }
+                }.pickerStyle(.menu).font(.body.weight(.semibold))
+            }.frame(minHeight: 44)
             if period == 4 {
                 DatePicker("С", selection: $from, displayedComponents: .date)
                 DatePicker("По", selection: $through, displayedComponents: .date)
             } else {
                 DatePicker("Дата периода", selection: $selected, displayedComponents: .date)
             }
-            if let range { Text(range.start + " — " + range.endExclusive + " (не включая)").font(.caption).foregroundStyle(.secondary) }
+            if let range { Text(displayRange(range)).font(.caption).foregroundStyle(.secondary) }
             else { Text("Проверьте даты периода").font(.caption).foregroundStyle(.red) }
         }
+    }
+    private func displayRange(_ range: NestExpenseRange) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = ExpenseDemoModel.timeZone
+        let start = ExpenseDemoModel.date(range.start)
+        let end = calendar.date(byAdding: .day, value: -1, to: ExpenseDemoModel.date(range.endExclusive)) ?? start
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.timeZone = ExpenseDemoModel.timeZone
+        formatter.dateFormat = "dd.MM.yyyy"
+        return formatter.string(from: start) + " — " + formatter.string(from: end)
     }
     private var overview: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -233,6 +288,19 @@ struct ExpenseDemoScreen: View {
                     Button("Отменить последний расход") {
                         Task { if await model.change({ try await $0.setDeleted(id, true) }) { lastAdded = nil } }
                     }.font(.caption)
+                }
+            }
+            card {
+                Text("Операции за выбранный период").font(.headline)
+                let rows = periodRows.sorted { $0.day > $1.day }
+                if rows.isEmpty { Text("Пока нет расходов").font(.subheadline).foregroundStyle(.secondary) }
+                ForEach(Array(rows.prefix(showAllOverviewRows ? rows.count : 5))) { row in
+                    operationRow(row)
+                }
+                if rows.count > 5 {
+                    Button(showAllOverviewRows ? "Свернуть" : "Показать все (\(rows.count))") {
+                        showAllOverviewRows.toggle()
+                    }.font(.subheadline.weight(.medium))
                 }
             }
             favoriteCard
@@ -355,13 +423,36 @@ struct ExpenseDemoScreen: View {
     private var history: some View {
         VStack(alignment: .leading, spacing: 10) {
             periodPicker
+            card {
+                Label("Поиск и фильтры", systemImage: "line.3.horizontal.decrease.circle").font(.headline)
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Название, сумма, категория", text: $query)
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill").frame(minWidth: 44, minHeight: 44) }
+                            .accessibilityLabel("Очистить поиск")
+                    }
+                }.frame(minHeight: 44)
+                HStack {
+                    Text("Категория")
+                    Spacer()
+                    Picker("Категория", selection: $categoryFilter) {
+                        Text("Все").tag("all")
+                        ForEach(ExpenseDemoCategories.items.map { $0.0 }, id: \.self) { key in Text(ExpenseDemoCategories.name(key)).tag(key) }
+                    }.pickerStyle(.menu)
+                }
+                if !query.isEmpty || categoryFilter != "all" {
+                    Button("Сбросить поиск и категорию") { query = ""; categoryFilter = "all" }
+                }
+            }
             DisclosureGroup("Таблица по категориям", isExpanded: $showTable) {
                 categoryTable
             }.padding(12).background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 14))
-            TextField("Поиск по названию, сумме, категории", text: $query).textFieldStyle(.roundedBorder)
             let matches = periodRows.filter {
-                query.isEmpty || ($0.note + " " + ExpenseDemoCategories.name($0.category) + " " + money($0.minor)).localizedCaseInsensitiveContains(query)
+                (categoryFilter == "all" || $0.category == categoryFilter) &&
+                (query.isEmpty || ($0.note + " " + ExpenseDemoCategories.name($0.category) + " " + money($0.minor)).localizedCaseInsensitiveContains(query))
             }.sorted { $0.day > $1.day }
+            Text("Найдено операций: \(matches.count)").font(.caption).foregroundStyle(.secondary)
             if matches.isEmpty { Text("Нет операций").foregroundStyle(.secondary) }
             ForEach(matches) { operationRow($0) }
             DisclosureGroup("Корзина", isExpanded: $showTrash) {
@@ -377,19 +468,20 @@ struct ExpenseDemoScreen: View {
     }
     private var categoryTable: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Последние 3 полных месяца · " + currency).font(.caption).foregroundStyle(.secondary)
-            if let range = try? NestExpenseCalendar.completedMonths(3, before: today) {
-                let rows = filtered.filter { range.contains($0.day) }
-                let start = ExpenseDemoModel.date(range.start)
-                let months = (0..<3).compactMap { offset -> String? in
-                    var cal = Calendar(identifier: .gregorian); cal.timeZone = ExpenseDemoModel.timeZone
-                    return cal.date(byAdding: .month, value: offset, to: start).map { String(ExpenseDemoModel.day($0).prefix(7)) }
-                }
+            Text("Выбранный период · " + currency).font(.subheadline.weight(.medium))
+            if let range {
+                Text(displayRange(range)).font(.caption).foregroundStyle(.secondary)
+                let rows = periodRows
+                let months = tableMonths(range)
+                if rows.isEmpty { Text("Нет расходов за этот период").font(.subheadline).foregroundStyle(.secondary) }
+                if months.isEmpty { Text("Сводка за весь период").font(.caption).foregroundStyle(.secondary) }
+                else { Text("Помесячно · прокрутите таблицу вправо").font(.caption).foregroundStyle(.secondary) }
                 ScrollView(.horizontal) {
                     Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 8) {
                         GridRow {
                             Text("Категория").gridColumnAlignment(.leading)
-                            ForEach(months, id: \.self) { Text(String($0.suffix(2))).font(.caption.bold()) }
+                            ForEach(months, id: \.self) { Text($0).font(.caption.bold()) }
+                            Text("Итого").bold()
                         }
                         Divider()
                         ForEach(Set(rows.map(\.category)).sorted(), id: \.self) { cat in
@@ -398,6 +490,7 @@ struct ExpenseDemoScreen: View {
                                 ForEach(months, id: \.self) { m in
                                     Text(sum(rows.filter { $0.category == cat && $0.day.hasPrefix(m) }).map { NestExpenseInput.decimalString($0) } ?? "Ошибка").monospacedDigit()
                                 }
+                                Text(sum(rows.filter { $0.category == cat }).map { NestExpenseInput.decimalString($0) } ?? "Ошибка").bold().monospacedDigit()
                             }
                         }
                         Divider()
@@ -406,6 +499,7 @@ struct ExpenseDemoScreen: View {
                             ForEach(months, id: \.self) { m in
                                 Text(sum(rows.filter { $0.day.hasPrefix(m) }).map { NestExpenseInput.decimalString($0) } ?? "Ошибка").bold().monospacedDigit()
                             }
+                            Text(sum(rows).map { NestExpenseInput.decimalString($0) } ?? "Ошибка").bold().monospacedDigit()
                         }
                     }.font(.caption)
                 }
@@ -413,6 +507,18 @@ struct ExpenseDemoScreen: View {
                     Text("История может быть неполной. Нули означают отсутствие записей, а не подтверждённое отсутствие расходов.").font(.caption2).foregroundStyle(.secondary)
                 }
             }
+        }
+    }
+    private func tableMonths(_ range: NestExpenseRange) -> [String] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = ExpenseDemoModel.timeZone
+        guard let start = calendar.dateInterval(of: .month, for: ExpenseDemoModel.date(range.start))?.start,
+              let last = calendar.date(byAdding: .day, value: -1, to: ExpenseDemoModel.date(range.endExclusive)),
+              let finish = calendar.dateInterval(of: .month, for: last)?.start else { return [] }
+        let count = (calendar.dateComponents([.month], from: start, to: finish).month ?? 0) + 1
+        guard (1...12).contains(count) else { return [] }
+        return (0..<count).compactMap { offset in
+            calendar.date(byAdding: .month, value: offset, to: start).map { String(ExpenseDemoModel.day($0).prefix(7)) }
         }
     }
     private func operationRow(_ row: NestExpense) -> some View {
@@ -436,7 +542,7 @@ struct ExpenseDemoScreen: View {
                     Button("Возврат") { refund = row }
                 }
                 Button("В корзину", role: .destructive) { deleting = row }
-            } label: { Image(systemName: "ellipsis").frame(minWidth: 32, minHeight: 44) }
+            } label: { Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44) }
             .disabled(model.busy)
         }.padding(10).background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 14))
     }
@@ -453,7 +559,7 @@ struct ExpenseDemoScreen: View {
                                 Menu {
                                     Button("Пауза") { pausing = rule }
                                     if rule.start <= today { Button("Завершить", role: .destructive) { ending = rule } }
-                                } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 32, minHeight: 44) }
+                                } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44) }
                                 .disabled(model.busy)
                             }
                         }
