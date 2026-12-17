@@ -1,5 +1,6 @@
 name: NESTWatchCompanion
 options:
+  preGenCommand: 'swift "$PWD/scripts/generate-brand.swift"'
   deploymentTarget:
     watchOS: "10.0"
 packages:
@@ -14,10 +15,11 @@ targets:
   NESTWatchCompanion:
     type: application
     platform: watchOS
-    sources: [WatchCompanion]
+    sources: [WatchCompanion, Brand/watchOS.xcassets]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.stralevl87.nest.watchcompanion
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: NEST Link
         INFOPLIST_KEY_WKApplication: YES
