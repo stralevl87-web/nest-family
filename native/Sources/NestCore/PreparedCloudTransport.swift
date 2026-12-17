@@ -51,14 +51,18 @@ actor NestPreparedCloudTransport: NestWorkspaceTransport {
 
     func readRaw() async throws -> Data {
         let (token, stamp) = try authorized()
-        let data = try await cloud.readRaw(token: token)
+        let data: Data
+        if let family = identity.familyID { data = try await cloud.readScoped(family: family, token: token) }
+        else { data = try await cloud.readRaw(token: token) }
         try verify(stamp)
         return data
     }
 
     func send(_ request: NestWriteRequest) async throws -> Data {
         let (token, stamp) = try authorized()
-        let data = try await cloud.writeRaw(request, token: token)
+        let data: Data
+        if let family = identity.familyID { data = try await cloud.writeScoped(request, family: family, token: token) }
+        else { data = try await cloud.writeRaw(request, token: token) }
         try verify(stamp)
         return data
     }
