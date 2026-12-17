@@ -47,7 +47,7 @@ import NestCore
             let sample = titles.enumerated().map { index, title in
                 NestDemoCompanionTask(id: String(format: "00000000-0000-4000-8000-%012d", index + 901),
                     title: title, owner: owners[index], day: today,
-                    token: String(repeating: String(index + 1), count: 64), completed: false)
+                    token: String(repeating: String(index + 1), count: 64), completed: false, priority: index == 1 ? "high" : "normal")
             }
             var next = offline
             try next.accept(.init(tasks: sample))
@@ -234,6 +234,8 @@ private struct CompanionToday: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Label(task.title, systemImage: task.completed ? "checkmark.circle.fill" : "circle")
                                     .strikethrough(task.completed).font(.subheadline)
+                                if task.important && !task.completed { Label("Важно", systemImage: "flag.fill").font(.caption2).foregroundStyle(.orange) }
+                                if let time = task.time, NestCalendar.hasTime(time) { Text(time).font(.caption2).foregroundStyle(.secondary) }
                                 if model.isPending(task.id) { Text("Ожидает синхронизации").font(.caption2).foregroundStyle(.orange) }
                             }
                         }.disabled(!model.canToggle(task))
