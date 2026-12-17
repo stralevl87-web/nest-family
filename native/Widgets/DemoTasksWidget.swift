@@ -46,7 +46,8 @@ struct DemoTasksView: View {
                     Button(intent: DemoWorkspaceCompleteIntent(task: task)) {
                         HStack(spacing: 6) {
                             Image(systemName: task.completed ? "checkmark.circle.fill" : "circle").foregroundStyle(.green)
-                            Text(task.title).font(.subheadline).strikethrough(task.completed).lineLimit(1)
+                            if task.important && !task.completed { Image(systemName: "flag.fill").font(.caption2).foregroundStyle(.orange).accessibilityLabel("Важно") }
+                            Text(task.title).font(.subheadline.weight(task.important && !task.completed ? .semibold : .regular)).strikethrough(task.completed).lineLimit(1)
                             Spacer(minLength: 0)
                             Text(task.owner == "a" ? "А" : task.owner == "d" ? "Д" : "О").font(.caption2).foregroundStyle(.secondary)
                         }
