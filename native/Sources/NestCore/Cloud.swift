@@ -94,6 +94,14 @@ public struct NestCloud: Sendable {
         guard s.valid else { throw NestCloudError.invalidResponse }
         return s
     }
+    /// Validated full read for future editable workspace. No write endpoint.
+    public func readRaw(token: String) async throws -> Data {
+        guard !token.isEmpty else { throw NestCloudError.unauthorized }
+        let data = try await request(path: "/rest/v1/rpc/nest_read", body: [:], token: token)
+        _ = try NestEditableRecord.decodeRead(data)
+        return data
+    }
+
     public func read(token: String) async throws -> [NestRow] {
         let rows = try JSONDecoder().decode([NestRow].self, from: await request(path: "/rest/v1/rpc/nest_read", body: [:], token: token))
         guard rows.allSatisfy({ $0.valid }) else { throw NestCloudError.invalidResponse }
