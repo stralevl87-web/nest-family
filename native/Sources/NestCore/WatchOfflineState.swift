@@ -43,7 +43,10 @@ public struct NestWatchOfflineState: Codable, Sendable {
         tasks.filter { $0.day == today }.map { task in
             let edit = pending.first { $0.id == task.id && $0.original.day == task.day && $0.original.token == task.token }
             return NestDemoCompanionTask(id: task.id, title: task.title, owner: task.owner,
-                day: task.day, token: task.token, completed: edit?.desired ?? task.completed)
+                day: task.day, token: task.token, completed: edit?.desired ?? task.completed, priority: task.priority, time: task.time)
+        }.sorted {
+            NestCalendar.orderKey(time: $0.time, important: $0.important, completed: $0.completed, title: $0.title, id: $0.id) <
+            NestCalendar.orderKey(time: $1.time, important: $1.important, completed: $1.completed, title: $1.title, id: $1.id)
         }
     }
 
