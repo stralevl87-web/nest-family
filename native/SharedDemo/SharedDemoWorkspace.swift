@@ -55,8 +55,7 @@ struct DemoWidgetTask: Identifiable {
         defer { Darwin.close(fd) }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw DemoWorkspaceError.busy }
         defer { _ = flock(fd, LOCK_UN) }
-        let session = try JSONDecoder().decode(NestSession.self, from: Data(#"{"access_token":"fixture","refresh_token":"fixture","expires_in":3600,"user":{"id":"00000000-0000-4000-8000-000000000201"}}"#.utf8))
-        let identity = try NestAccountIdentity(project: "https://fixture.supabase.co", authenticatedSession: session)
+        let identity = try demoIdentity()
         if prepare && !fm.fileExists(atPath: root.path) {
             let privateRoot = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
                 .appendingPathComponent("NestModernSynthetic", isDirectory: true)
@@ -87,6 +86,22 @@ struct DemoWidgetTask: Identifiable {
             WidgetCenter.shared.reloadTimelines(ofKind: kind)
         }
         return rows
+    }
+
+    static func demoIdentity() throws -> NestAccountIdentity {
+        let session = try JSONDecoder().decode(NestSession.self, from: Data(#"{"access_token":"fixture","refresh_token":"fixture","expires_in":3600,"user":{"id":"00000000-0000-4000-8000-000000000201"}}"#.utf8))
+        return try NestAccountIdentity(project: "https://fixture.supabase.co", authenticatedSession: session)
+    }
+
+    static func backupData() async throws -> Data {
+        var result: Data?
+        _ = try await access(publish: false) { workspace in
+            let backup = try await workspace.backup()
+            result = try backup.encode(identity: demoIdentity())
+            return try await workspace.restore()
+        }
+        guard let result else { throw DemoWorkspaceError.unavailable }
+        return result
     }
 
     static func tasks() async throws -> [DemoWidgetTask] {
