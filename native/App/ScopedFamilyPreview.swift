@@ -71,6 +71,15 @@ struct ScopedFamilyPreview: View {
         .tint(Color(red: 0.24, green: 0.43, blue: 0.36))
         .overlay { if busy { ProgressView().padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
     }
+    private var searchButton: some View {
+        NavigationLink {
+            ReadOnlyFamilySearch(rows: rows)
+        } label: {
+            Image(systemName: "magnifyingglass").frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("Поиск по всем делам")
+        .disabled(busy)
+    }
     private var filter: some View {
         Picker("Для кого", selection: $owner) {
             ForEach(["all","a","d","g"], id: \.self) { Text(names[$0] ?? $0).tag($0) }
@@ -99,21 +108,21 @@ struct ScopedFamilyPreview: View {
             }
             daySections
             notice
-        }.navigationTitle("Мой день").refreshable { await refresh() }
+        }.navigationTitle("Мой день").toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }.refreshable { await refresh() }
     }
     private var calendar: some View {
         List {
             Section { filter; DatePicker("Дата", selection: $day, displayedComponents: .date).datePickerStyle(.graphical) }
             daySections
             notice
-        }.navigationTitle("Календарь")
+        }.navigationTitle("Календарь").toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
     }
     private var backlog: some View {
         List {
             Section { filter }
             ForEach(undated) { item($0.record.row, completed: $0.record.row.data.done == true) }
             notice
-        }.navigationTitle("Без срока")
+        }.navigationTitle("Без срока").toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
     }
     private var listPage: some View {
         List {
@@ -127,7 +136,7 @@ struct ScopedFamilyPreview: View {
                 }
             }
             notice
-        }.navigationTitle("Списки")
+        }.navigationTitle("Списки").toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
     }
     private var settings: some View {
         Form {
