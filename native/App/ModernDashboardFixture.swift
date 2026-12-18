@@ -345,11 +345,7 @@ struct ModernDashboardFixture: View {
             VStack(alignment: .leading, spacing: 18) {
                 notice
                 familyFilter
-                DatePicker("Дата", selection: $selectedDate, displayedComponents: .date)
-                    .datePickerStyle(.graphical)
-                    .environment(\.locale, Locale(identifier: "ru"))
-                    .padding(12)
-                    .background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 18))
+                FamilyMonthCalendar(selection: $selectedDate, rows: rows, owner: owner)
                 if ready { dayContent }
             }.padding(16)
         }
