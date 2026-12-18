@@ -12,6 +12,14 @@ import WidgetKit
 final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     let identity: NestAccountIdentity
     let workspace: NestLocalWorkspace
+    @Published private(set) var dayProfile: String = ""
+    private var profileKey: String { "nest.day.profile." + identity.projectHost + "." + identity.userID.uuidString.lowercased() }
+    var personalFilter: String { ["a","d"].contains(dayProfile) ? dayProfile + "+g" : "all" }
+    func selectDayProfile(_ profile: String) {
+        guard ["a","d"].contains(profile) else { return }
+        dayProfile = profile
+        UserDefaults.standard.set(profile, forKey: profileKey)
+    }
     private let cloud: NestCloud
     private let transport: NestPreparedCloudTransport
     private var session: NestStoredSession
@@ -29,6 +37,8 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
                  transport: NestPreparedCloudTransport, session: NestStoredSession) {
         self.identity = identity; self.workspace = workspace; self.cloud = cloud
         self.transport = transport; self.session = session
+        let saved = UserDefaults.standard.string(forKey: profileKey) ?? ""
+        dayProfile = ["a","d"].contains(saved) ? saved : ""
     }
 
     private static let project = "https://hpwdogwajcpoirekmnep.supabase.co"
