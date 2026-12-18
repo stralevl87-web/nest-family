@@ -11,7 +11,7 @@ final class NestExpenseNoRedirect: NSObject, URLSessionTaskDelegate, @unchecked 
     }
 }
 
-/// Intentionally restricted to a separately provisioned expense backend.
+/// Pinned to the existing NEST Supabase project; requires expense migration marker.
 /// No tokens or passwords persisted; renew only for the same account and scope.
 public actor NestExpenseTestConnection: NestExpenseCloudTransport {
     public nonisolated let family: UUID
@@ -31,7 +31,7 @@ public actor NestExpenseTestConnection: NestExpenseCloudTransport {
     public static func checkedProject(_ project: String) throws -> URL {
         guard let c = URLComponents(string: project), c.scheme == "https", let h = c.host,
               h.range(of: "^[a-z0-9-]+\\.supabase\\.co$", options: .regularExpression) != nil,
-              h != "hpwdogwajcpoirekmnep.supabase.co",
+              h == "hpwdogwajcpoirekmnep.supabase.co",
               c.user == nil, c.password == nil, c.port == nil, c.query == nil, c.fragment == nil,
               c.path.isEmpty || c.path == "/", let url = c.url
         else { throw NestCloudError.invalidConfig }
