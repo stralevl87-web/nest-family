@@ -9,15 +9,17 @@ public struct NestSubtask: Codable, Equatable, Sendable {
 /// List entries are independent records, ordered after their parent in the
 /// outbox when created offline. Parent deletion is intentionally not exposed.
 public enum NestListFields {
-    public static func create(title: String, parent: String? = nil, id: UUID = UUID()) throws -> NestWriteRequest {
+    public static func create(title: String, parent: String? = nil, location: NestSpaceLocation? = nil, id: UUID = UUID()) throws -> NestWriteRequest {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title.utf16.count <= 180,
-              parent.map({ UUID(uuidString: $0) != nil }) ?? true
+              parent.map({ UUID(uuidString: $0) != nil }) ?? true,
+              location.map({ $0.valid && parent == nil }) ?? true
         else { throw NestCloudError.invalidResponse }
         let key = id.uuidString.lowercased()
         var object: [String: Any] = ["id": key, "type": parent == nil ? "list" : "entry",
                                     "title": title, "done": false, "deleted": false]
         if let parent { object["parent"] = parent }
+        if let location { object["nestSpace"] = ["space": location.space, "category": location.category] }
         return try NestWriteRequest(id: key, base: 0, payload: JSONSerialization.data(withJSONObject: object))
     }
 
