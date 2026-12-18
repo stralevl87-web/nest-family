@@ -131,6 +131,7 @@ struct ExpenseDemoScreen: View {
     @State private var showCategories = false
     @State private var editingRule: NestExpenseRule?
     @State private var showBudget = false
+    @State private var showBudgetHistory = false
     @State private var edit: NestExpense?
     @State private var deleting: NestExpense?
     @State private var refund: NestExpense?
@@ -424,7 +425,8 @@ struct ExpenseDemoScreen: View {
                 if totals.isEmpty { Text("Нет покупок за период").font(.caption).foregroundStyle(.secondary) }
                 else {
                     Text("Покупки по категориям · без возвратов").font(.caption).foregroundStyle(.secondary)
-                    ForEach(Array(totals.prefix(6).enumerated()), id: \.offset) { _, item in
+                    ForEach(Array(totals.prefix(6).enumerated()), id: \.offset) { entry in
+                        let item = entry.element
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
                                 Text(model.categoryName(item.0)); Spacer(); Text(money(item.1)).monospacedDigit()
@@ -530,6 +532,24 @@ struct ExpenseDemoScreen: View {
                 Text("Бюджет учитывает всех членов семьи и крупные расходы. Не зависит от фильтров.").font(.caption).foregroundStyle(.secondary)
             } else {
                 Button("Установить лимит") { showBudget = true }.font(.subheadline)
+            }
+            DisclosureGroup("История лимитов", isExpanded: $showBudgetHistory) {
+                let revisions = model.ledger.budgets.filter { $0.currency == currency }
+                    .sorted { ($0.month ?? $0.effectiveFrom ?? "") > ($1.month ?? $1.effectiveFrom ?? "") }
+                if revisions.isEmpty { Text("Лимиты ещё не настроены").font(.caption).foregroundStyle(.secondary) }
+                ForEach(Array(revisions.enumerated()), id: \.offset) { entry in
+                    let item = entry.element
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(item.month.map { "Только " + $0 } ?? item.effectiveFrom.map { "С " + $0 } ?? "Прежний базовый лимит")
+                                .font(.subheadline)
+                            Text(item.month == nil ? "По умолчанию" : "Месячное исключение").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(item.limit.map(money) ?? "Отключён").font(.subheadline).monospacedDigit()
+                    }.padding(.vertical, 4)
+                }
+                Text("Новые базовые лимиты не меняют прошлые месяцы. Индивидуальные месячные настройки имеют приоритет.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
