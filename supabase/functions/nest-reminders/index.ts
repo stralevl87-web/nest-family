@@ -34,7 +34,7 @@ Deno.serve(async(req)=>{
    try{
     if(!allowedEndpoint(row.subscription?.endpoint))throw Error("Invalid endpoint");
     await webpush.sendNotification(row.subscription,JSON.stringify({
-     title:"NEST",body:(({task:"Задача: ",event:"Событие: ",assigned:"Вам назначена задача: ",completed:"Выполнена задача: "} as Record<string,string>)[row.kind]||"Напоминание: ")+String(row.item_title||"Напоминание").slice(0,150),
+     title:"NEST",body:(({task:"Задача: ",event:"Событие: ",assigned:"Вам назначена задача: ",completed:"Выполнена задача: ",created_task:"Новая задача: ",created_event:"Новое событие: "} as Record<string,string>)[row.kind]||"Напоминание: ")+String(row.item_title||"Напоминание").slice(0,150),
      tag:"nest-reminder-"+row.log_id
     }),{TTL:600,urgency:"high",timeout:8000,vapidDetails:{
      subject:"https://stralevl87-web.github.io/nest-family/",publicKey:pub,privateKey:priv
