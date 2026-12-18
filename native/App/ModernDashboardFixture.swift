@@ -10,8 +10,9 @@ struct ModernDashboardFixture: View {
     @ObservedObject private var companion = DemoPhoneCompanion.shared
     let family: FamilyBetaSession?
     let exit: (() -> Void)?
-    init(family: FamilyBetaSession? = nil, exit: (() -> Void)? = nil) {
-        self.family = family; self.exit = exit
+    @Binding private var quickExpenseRequest: UUID?
+    init(family: FamilyBetaSession? = nil, exit: (() -> Void)? = nil, quickExpenseRequest: Binding<UUID?> = .constant(nil)) {
+        self.family = family; self.exit = exit; _quickExpenseRequest = quickExpenseRequest
     }
     @State private var confirmSync = false
     @State private var familyStatus = ""
@@ -70,7 +71,7 @@ struct ModernDashboardFixture: View {
                     .toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
             }.tabItem { Label("Списки", systemImage: "list.bullet") }.tag(4)
             if family == nil {
-                NavigationStack { ExpenseDemoScreen() }
+                NavigationStack { ExpenseDemoScreen(quickAddRequest: $quickExpenseRequest) }
                     .tabItem { Label("Расходы", systemImage: "wallet.bifold") }.tag(5)
             }
             NavigationStack {
@@ -92,6 +93,9 @@ struct ModernDashboardFixture: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await load() } }
+        }
+        .onChange(of: quickExpenseRequest, initial: true) { _, request in
+            if family == nil && request != nil { tab = 5 }
         }
         .onOpenURL { url in
             guard family == nil, url.scheme == "nest-family", url.host == "demo",
