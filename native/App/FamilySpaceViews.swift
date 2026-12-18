@@ -200,3 +200,24 @@ struct ListScheduleEditor: View {
         #endif
     }
 }
+
+struct DayProfileChoice: View {
+    var current = ""
+    let select: (String) -> Void
+    var body: some View {
+        HStack {
+            Text("Я —").font(.subheadline).foregroundStyle(.secondary)
+            ForEach(["a","d"], id: \.self) { key in
+                Button {
+                    select(key)
+                } label: {
+                    HStack(spacing: 4) {
+                        if current == key { Image(systemName: "checkmark") }
+                        Text(key == "a" ? "Лёша" : "Диана")
+                    }.padding(8).frame(maxWidth: .infinity)
+                        .background(current == key ? NestTheme.inset : NestTheme.surface, in: RoundedRectangle(cornerRadius: 8))
+                }.buttonStyle(.plain).accessibilityAddTraits(current == key ? .isSelected : [])
+            }
+        }
+    }
+}
