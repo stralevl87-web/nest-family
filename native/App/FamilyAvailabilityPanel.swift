@@ -28,7 +28,42 @@ struct FamilyAvailabilityPanel: View {
     private var displayed: [NestAvailabilityRecord] {
         all ? records.sorted { ($0.block.firstDay, $0.block.startMinute) < ($1.block.firstDay, $1.block.startMinute) } : daily
     }
-    private func label(_ owner: UUID) -> String { owner == family.identity.userID ? "Я" : "Супруг(а)" }
+    private func columnName(mine: Bool) -> String {
+        if family.dayProfile == "a" { return mine ? "Лёша" : "Диана" }
+        if family.dayProfile == "d" { return mine ? "Диана" : "Лёша" }
+        return mine ? "Я" : "Супруг(а)"
+    }
+    private func scheduleColumn(mine: Bool) -> some View {
+        let items = displayed.filter { ($0.block.ownerID == family.identity.userID) == mine }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(columnName(mine: mine)).font(.subheadline.weight(.semibold))
+            if items.isEmpty { Text("Свободно").font(.caption).foregroundStyle(.secondary) }
+            ForEach(items) { record in
+                let b = record.block
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .top, spacing: 2) {
+                        Text(b.title).font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        if mine {
+                            Menu {
+                                Button("Изменить") { draft = AvailabilityDraft(id: b.id, revision: record.revision, block: b) }
+                                Button("Удалить", role: .destructive) { deleting = record }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                            }.accessibilityLabel("Действия: " + b.title)
+                        }
+                    }
+                    Text(NestBusyBlock.timeLabel(b.startMinute) + "–" + NestBusyBlock.timeLabel(b.endMinute))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    if all { Text(b.firstDay + (b.weekdays.isEmpty ? "" : " · серия")).font(.caption2).foregroundStyle(.secondary) }
+                    if daily.contains(where: { $0.id != record.id && b.overlaps($0.block, on: day) }) {
+                        Label("Пересечение", systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.orange)
+                    }
+                }.padding(7).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(NestTheme.inset, in: RoundedRectangle(cornerRadius: 8))
+            }
+        }.frame(maxWidth: .infinity, alignment: .topLeading)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -42,46 +77,15 @@ struct FamilyAvailabilityPanel: View {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").foregroundStyle(.secondary)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
-            if loaded && !expanded {
-                ForEach(daily.prefix(3)) { record in
-                    let b = record.block
-                    Text(label(b.ownerID) + " · " + NestBusyBlock.timeLabel(b.startMinute) + "–" + NestBusyBlock.timeLabel(b.endMinute))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if daily.isEmpty { Text("Нет периодов в расписании").font(.caption).foregroundStyle(.secondary) }
-                if daily.count > 3 { Text("Ещё \(daily.count - 3)").font(.caption).foregroundStyle(.secondary) }
-            }
             if let error {
                 Text(error).font(.caption).foregroundStyle(.secondary)
                 Button("Повторить") { Task { await refresh() } }.font(.caption).disabled(loading)
             }
             if expanded {
                 Toggle("Все периоды и серии", isOn: $all).font(.subheadline)
-                ForEach(displayed) { record in
-                    let b = record.block
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(b.title).font(.subheadline.weight(.medium))
-                                Text(label(b.ownerID) + " · " + NestBusyBlock.timeLabel(b.startMinute) + "–" + NestBusyBlock.timeLabel(b.endMinute))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                if all { Text(b.firstDay + (b.weekdays.isEmpty ? "" : " · еженедельно")).font(.caption).foregroundStyle(.secondary) }
-                            }
-                            Spacer()
-                            if b.ownerID == family.identity.userID {
-                                Button { draft = AvailabilityDraft(id: b.id, revision: record.revision, block: b) } label: {
-                                    Image(systemName: "pencil").frame(minWidth: 36, minHeight: 38)
-                                }.buttonStyle(.plain).accessibilityLabel("Изменить период")
-                                Button(role: .destructive) { deleting = record } label: {
-                                    Image(systemName: "trash").frame(minWidth: 36, minHeight: 38)
-                                }.buttonStyle(.plain).accessibilityLabel("Удалить период")
-                            }
-                        }
-                        if daily.contains(where: { $0.id != record.id && b.overlaps($0.block, on: day) }) {
-                            Label("Пересечение времени", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
-                        }
-                    }
-                    Divider()
+                HStack(alignment: .top, spacing: 10) {
+                    scheduleColumn(mine: true)
+                    scheduleColumn(mine: false)
                 }
                 Button {
                     let block = NestBusyBlock(ownerID: family.identity.userID, title: "", firstDay: day, startMinute: 540, endMinute: 600)
@@ -143,6 +147,8 @@ private struct AvailabilityEditor: View {
     @State private var repeatWeekly: Bool
     @State private var limit: Bool
     @State private var until: Date
+    @State private var exceptionDate = Date()
+    @State private var showExceptions = false
     @State private var saving = false
     @State private var error: String?
     private let c = NestCalendar.calendar()
@@ -207,7 +213,24 @@ private struct AvailabilityEditor: View {
                         }
                         Toggle("Дата окончания серии", isOn: $limit)
                         if limit { DatePicker("До", selection: $until, displayedComponents: .date) }
-                        if !block.excludedDays.isEmpty { Text("Исключений: \(block.excludedDays.count)").font(.caption) }
+                        DisclosureGroup("Исключения (\(block.excludedDays.count))", isExpanded: $showExceptions) {
+                            DatePicker("Пропустить дату", selection: $exceptionDate, displayedComponents: .date)
+                            Button("Добавить исключение") {
+                                let key = NestCalendar.key(exceptionDate)
+                                if key >= block.firstDay && !block.excludedDays.contains(key) && block.excludedDays.count < 366 {
+                                    block.excludedDays.append(key); block.excludedDays.sort()
+                                }
+                            }.disabled(NestCalendar.key(exceptionDate) < block.firstDay ||
+                                block.excludedDays.contains(NestCalendar.key(exceptionDate)) || block.excludedDays.count >= 366)
+                            ForEach(block.excludedDays, id: \.self) { key in
+                                HStack {
+                                    Text(key)
+                                    Spacer()
+                                    Button(role: .destructive) { block.excludedDays.removeAll { $0 == key } } label: { Image(systemName: "minus.circle") }
+                                        .buttonStyle(.borderless)
+                                }
+                            }
+                        }
                     }
                 }
                 if let next = candidate, existing.contains(where: { $0.id != next.id && next.overlaps($0, on: next.firstDay) }) {
