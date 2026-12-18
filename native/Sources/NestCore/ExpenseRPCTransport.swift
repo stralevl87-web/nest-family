@@ -66,8 +66,6 @@ public actor NestExpenseRPCTransport: NestExpenseCloudTransport {
         for record in records {
             guard record.revision > 0 else { throw NestExpenseRPCError.invalidResponse }
             try record.block.validate()
-            if record.block.ownerID != account && record.block.visibility == .busy &&
-                record.block.title != "Занят / занята" { throw NestExpenseRPCError.invalidResponse }
         }
         return records
     }
