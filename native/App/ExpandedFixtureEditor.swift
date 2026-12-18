@@ -10,10 +10,14 @@ struct ExpandedFixtureEditor: View {
     @State private var saving = false
     @State private var warning: String?
     @State private var discard = false
+    @State private var draftID = UUID()
+    @State private var draftLoaded = false
+    @State private var staleDraft: NestEditorDraft?
+    private let draftStore: NestDraftStore?
     private let initial: NestTaskFields
     private let initialType: String
     private let record: NestVisibleRecord?
-    private let save: (String, NestTaskFields) async throws -> Void
+    private let save: (String, NestTaskFields, UUID) async throws -> Void
     private let loadFailed: Bool
     private let repeats: [(String, String)] = [
         ("none","Не повторять"),("daily","Ежедневно"),("weekdays","По будням"),
@@ -21,10 +25,11 @@ struct ExpandedFixtureEditor: View {
         ("monthly","Ежемесячно"),("yearly","Ежегодно")
     ]
 
-    init(record: NestVisibleRecord?, defaultOwner: String, defaultDate: String,
-         save: @escaping (String, NestTaskFields) async throws -> Void) {
+    init(record: NestVisibleRecord?, defaultOwner: String, defaultDate: String, draftStore: NestDraftStore? = nil,
+         save: @escaping (String, NestTaskFields, UUID) async throws -> Void) {
         self.record = record
         self.save = save
+        self.draftStore = draftStore
         let existing = record.flatMap { try? NestTaskFields(record: $0.record) }
         let value = existing ?? NestTaskFields(owner: defaultOwner == "all" ? "g" : defaultOwner, date: defaultDate)
         let kind = record?.record.row.data.type ?? "task"
@@ -36,7 +41,8 @@ struct ExpandedFixtureEditor: View {
     }
 
     private var changed: Bool { fields != initial || type != initialType }
-    private var valid: Bool { !loadFailed && (try? fields.validate(type: type)) != nil }
+    private var valid: Bool { !loadFailed && staleDraft == nil && (try? fields.validate(type: type)) != nil }
+    private var draftKey: String { record.map { "edit-" + $0.id } ?? "new-task-event" }
     private var dateBinding: Binding<Date> {
         Binding(get: { NestCalendar.date(fields.date) ?? Date() },
                 set: { fields.date = NestCalendar.key($0) })
@@ -51,6 +57,20 @@ struct ExpandedFixtureEditor: View {
             Form {
                 if loadFailed {
                     Text("Не удалось безопасно открыть запись.").foregroundStyle(.red)
+                }
+                if let staleDraft {
+                    Section("Незавершённый черновик") {
+                        Text("Запись изменилась после создания черновика. Автоматически не перезаписываем её.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Text(staleDraft.fields.title).textSelection(.enabled)
+                        if !staleDraft.fields.notes.isEmpty { Text(staleDraft.fields.notes).textSelection(.enabled) }
+                        Button("Удалить старый черновик", role: .destructive) {
+                            do {
+                                try draftStore?.clear(key: draftKey)
+                                self.staleDraft = nil
+                            } catch { warning = "Не удалось удалить черновик." }
+                        }
+                    }
                 }
                 Section("Основное") {
                     if record == nil {
@@ -123,24 +143,61 @@ struct ExpandedFixtureEditor: View {
                         Task {
                             saving = true
                             defer { saving = false }
-                            do { try await save(type, fields); dismiss() }
+                            do {
+                                try await save(type, fields, draftID)
+                                try? draftStore?.clear(key: draftKey)
+                                dismiss()
+                            }
                             catch { warning = error.localizedDescription }
                         }
                     }.disabled(saving || !valid || (record != nil && !changed))
                 }
             }
+            .onAppear { loadDraft() }
+            .onChange(of: fields) { _, _ in persistDraft() }
             .onChange(of: type) { _, kind in
                 if kind == "event" && fields.date.isEmpty { fields.date = NestCalendar.key(Date()) }
                 if kind == "task" { fields.end = "" }
+                persistDraft()
             }
             .onChange(of: fields.recurrence) { _, value in
                 if value == "none" { fields.repeatUntil = "" }
             }
             .alert("Закрыть без сохранения?", isPresented: $discard) {
-                Button("Не сохранять", role: .destructive) { dismiss() }
+                Button("Не сохранять", role: .destructive) {
+                    do { try draftStore?.clear(key: draftKey); dismiss() }
+                    catch { warning = "Не удалось удалить черновик." }
+                }
                 Button("Продолжить редактирование", role: .cancel) {}
             }
         }.environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(changed || saving)
+    }
+
+    private func loadDraft() {
+        guard !draftLoaded else { return }
+        defer { draftLoaded = true }
+        guard let draftStore else { return }
+        do {
+            guard let saved = try draftStore.read(NestEditorDraft.self, key: draftKey) else { return }
+            guard saved.matches(record) else { staleDraft = saved; return }
+            draftID = saved.id
+            fields = saved.fields; type = saved.type
+        } catch {
+            warning = "Не удалось прочитать локальный черновик."
+        }
+    }
+
+    private func persistDraft() {
+        guard draftLoaded, !saving, staleDraft == nil, !loadFailed, let draftStore else { return }
+        do {
+            if !changed {
+                try draftStore.clear(key: draftKey)
+                return
+            }
+            try draftStore.save(NestEditorDraft(id: draftID, type: type, fields: fields,
+                sourceID: record?.id, sourceRevision: record?.record.baseRevision, sourceNonce: record?.localNonce),
+                key: draftKey)
+        } catch { warning = "Не удалось сохранить черновик на устройстве." }
     }
 
     private func timeField(_ label: String, value: Binding<String>) -> some View {
