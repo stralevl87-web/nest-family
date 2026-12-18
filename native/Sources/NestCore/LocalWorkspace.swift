@@ -128,6 +128,10 @@ public actor NestLocalWorkspace {
         return try await visible()
     }
 
+    public func moveList(_ selected: NestVisibleRecord, to location: NestSpaceLocation?) async throws -> [NestVisibleRecord] {
+        try await change(selected) { try NestFamilySpaces.move($0, to: location) }
+    }
+
     public func scheduleEntry(_ selected: NestVisibleRecord, owner: String, day: String, time: String = "") async throws -> [NestVisibleRecord] {
         guard !busy else { throw NestCloudError.invalidResponse }
         busy = true
