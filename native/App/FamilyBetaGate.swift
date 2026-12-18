@@ -1,6 +1,9 @@
 #if DEBUG
 import SwiftUI
 import NestCore
+#if os(iOS)
+import WidgetKit
+#endif
 
 /// Real family beta, distinct from demo App Group and old read-only cache.
 /// Credentials stay in memory; local edits survive relaunch in scoped storage.
@@ -17,7 +20,10 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     @Published private(set) var pending = 0
     @Published private(set) var conflict: NestStoredConflict?
     @Published private(set) var status = "Семейная копия загружена"
-    private(set) var closed = false
+    @Published private(set) var closed = false
+    private static let vault = SessionVault(service: "com.stralevl87.nest.family.auth.v2")
+    private static let restoreKey = "nest.family.auth.restoreAllowed.v2"
+    @Published private(set) var persistenceWarning = false
 
     private init(identity: NestAccountIdentity, workspace: NestLocalWorkspace, cloud: NestCloud,
                  transport: NestPreparedCloudTransport, session: NestStoredSession) {
@@ -25,30 +31,90 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         self.transport = transport; self.session = session
     }
 
+    private static let project = "https://hpwdogwajcpoirekmnep.supabase.co"
+    private static let publicKey = "sb_publishable_qtMC2CVMVtwSKCcNj1IeZA_CuLflDeF"
+    private static func api() throws -> NestCloud {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        return try NestCloud(project: project, publicKey: publicKey,
+            session: URLSession(configuration: config))
+    }
+    private static func save(_ stored: NestStoredSession) -> Bool {
+        do {
+            try vault.save(stored)
+            UserDefaults.standard.set(true, forKey: restoreKey)
+            return true
+        } catch {
+            UserDefaults.standard.set(false, forKey: restoreKey)
+            return false
+        }
+    }
+    static func forgetSession() {
+        UserDefaults.standard.set(false, forKey: restoreKey)
+        try? vault.clear()
+        #if os(iOS)
+        UserDefaults(suiteName: WidgetSnapshot.group)?.removeObject(forKey: WidgetSnapshot.storageKey)
+        WidgetCenter.shared.reloadTimelines(ofKind: "NestTodaySummary")
+        #endif
+    }
     static func connect(email: String, password: String) async throws -> FamilyBetaSession {
-        let project = "https://hpwdogwajcpoirekmnep.supabase.co"
-        let cloud = try NestCloud(project: project, publicKey: "sb_publishable_qtMC2CVMVtwSKCcNj1IeZA_CuLflDeF")
+        forgetSession()
+        let cloud = try api()
         let auth = try await cloud.signIn(email: email, password: password)
+        let stored = NestStoredSession(session: auth)
+        return try await open(cloud: cloud, stored: stored)
+    }
+    static func restoreSession() async throws -> FamilyBetaSession? {
+        guard UserDefaults.standard.bool(forKey: restoreKey) else { return nil }
+        guard var stored = try vault.load() else { forgetSession(); return nil }
+        let cloud = try api()
+        do {
+            if stored.needsRefresh() {
+                let auth = try await cloud.refresh(refreshToken: stored.session.refreshToken)
+                guard let old = stored.session.user?.id, let new = auth.user?.id,
+                    UUID(uuidString: old) != nil, UUID(uuidString: old) == UUID(uuidString: new)
+                else { throw NestCloudError.sessionRejected }
+                stored = NestStoredSession(session: auth)
+                _ = save(stored)
+            }
+            return try await open(cloud: cloud, stored: stored)
+        } catch NestCloudError.sessionRejected {
+            forgetSession(); throw NestCloudError.sessionRejected
+        } catch NestCloudError.unauthorized {
+            forgetSession(); throw NestCloudError.unauthorized
+        }
+    }
+    private static func open(cloud: NestCloud, stored: NestStoredSession) async throws -> FamilyBetaSession {
+        let auth = stored.session
         let family = try await cloud.familyScope(token: auth.accessToken)
         let identity = try NestAccountIdentity(project: project, authenticatedSession: auth, familyID: family)
         let raw = try await cloud.readScoped(family: family, token: auth.accessToken)
-        let stored = NestStoredSession(session: auth)
         let transport = try NestPreparedCloudTransport.scoped(cloud: cloud, identity: identity, stored: stored)
         let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             .appendingPathComponent("NestFamilyBetaV1", isDirectory: true)
         let workspace = NestLocalWorkspace(root: root, identity: identity, transport: transport)
-        _ = try await workspace.acceptRead(raw)
+        let rows = try await workspace.acceptRead(raw)
         let result = FamilyBetaSession(identity: identity, workspace: workspace, cloud: cloud, transport: transport, session: stored)
         try await result.inspect()
         guard let id = auth.user?.id, let account = UUID(uuidString: id) else { throw NestCloudError.unauthorized }
         result.expenseModel = ExpenseDemoModel(familySession: result, family: family, account: account)
+        result.persistenceWarning = !save(stored)
+        result.publish(rows)
         return result
+    }
+    private func publish(_ rows: [NestVisibleRecord]) {
+        #if os(iOS)
+        guard !closed, let data = try? JSONEncoder().encode(WidgetSnapshot.make(rows: rows.map { $0.record.row })) else { return }
+        UserDefaults(suiteName: WidgetSnapshot.group)?.set(data, forKey: WidgetSnapshot.storageKey)
+        WidgetCenter.shared.reloadTimelines(ofKind: "NestTodaySummary")
+        #endif
     }
 
     func access(_ operation: (NestLocalWorkspace) async throws -> [NestVisibleRecord]) async throws -> [NestVisibleRecord] {
         guard !closed else { throw NestCloudError.sessionRejected }
         let rows = try await operation(workspace)
         try await inspect()
+        publish(rows)
         return rows
     }
     func inspect() async throws {
@@ -65,6 +131,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
                 let next = try await cloud.refresh(refreshToken: session.session.refreshToken)
                 guard !closed, identity.matchesRenewal(next) else { await close(); throw NestCloudError.sessionRejected }
                 session = .init(session: next)
+                persistenceWarning = !Self.save(session)
                 try await transport.installRenewedSession(session)
             } catch NestCloudError.sessionRejected {
                 await close()
@@ -87,6 +154,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         let rows = try await workspace.acceptRead(raw)
         try await inspect()
         status = "Облачная копия обновлена. Локальные изменения сохранены."
+        publish(rows)
         return rows
     }
     func sync() async throws -> [NestVisibleRecord] {
@@ -94,6 +162,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         let result = try await workspace.syncCycle()
         try await inspect()
         status = result.conflict == nil ? "Подтверждено: \(result.accepted). В очереди: \(pending)." : "Обнаружен конфликт. Требуется выбор версии."
+        publish(result.rows)
         return result.rows
     }
     func resolve(_ reviewed: NestStoredConflict, remote: Bool) async throws -> [NestVisibleRecord] {
@@ -105,6 +174,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         let next = try await workspace.resolveConflict(nonce: reviewed.operation.nonce, reviewedResponse: reviewed.rawResponse, choice: choice)
         try await inspect()
         status = remote ? "Сохранена серверная версия." : "Локальная версия ожидает явной отправки."
+        publish(next)
         return next
     }
     private func expenseTransport(family: UUID) async throws -> NestExpenseRPCTransport {
@@ -128,6 +198,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     }
     func close() async {
         closed = true
+        Self.forgetSession()
         await expenseModel?.closeConnection()
         expenseModel = nil
         await transport.invalidate()
@@ -142,12 +213,21 @@ struct FamilyBetaGate: View {
     @State private var password = ""
     @State private var busy = false
     @State private var error: String?
+    @State private var attemptedRestore = false
+    @State private var quickExpenseRequest: UUID?
     var body: some View {
+        Group { content }
+            .task { await restoreOnce() }
+            .onOpenURL { url in
+                if NestExpenseQuickRoute.matches(url) { quickExpenseRequest = UUID() }
+            }
+    }
+    private var content: some View {
         if let account {
             #if os(iOS)
             ModernDashboardFixture(family: account, exit: {
                 Task { await account.close(); self.account = nil; exit() }
-            })
+            }, quickExpenseRequest: $quickExpenseRequest)
             #elseif os(macOS)
             MacDashboard(family: account, exit: {
                 Task { await account.close(); self.account = nil; exit() }
@@ -175,11 +255,21 @@ struct FamilyBetaGate: View {
                             }
                         }.disabled(busy || email.isEmpty || password.isEmpty)
                         if busy { ProgressView() }
-                        if let error { Text(error).foregroundStyle(.red) }
+                        if let error {
+                            Text(error).foregroundStyle(.red)
+                            Button("Повторить вход из сохранённого сеанса") { Task { await restoreOnce(force: true) } }.disabled(busy)
+                        }
                     }
                 }.navigationTitle("NEST")
             }
         }
+    }
+    private func restoreOnce(force: Bool = false) async {
+        guard !busy, account == nil, force || !attemptedRestore else { return }
+        attemptedRestore = true; busy = true; error = nil
+        defer { busy = false }
+        do { account = try await FamilyBetaSession.restoreSession() }
+        catch { self.error = error.localizedDescription }
     }
 }
 #endif
