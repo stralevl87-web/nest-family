@@ -48,6 +48,9 @@ public actor NestLocalWorkspace {
     private let snapshots: NestEditableSnapshotFile
     private let outbox: NestOutboxFile
     private var busy = false
+    private var syncing = false
+    // Only used to recognize our own acknowledged write while an editor is still open.
+    private var recentAcknowledged: [String: NestPendingWrite] = [:]
     private let coordinator: NestSyncCoordinator?
     private let cycleTransport: (any NestWorkspaceTransport)?
 
@@ -61,6 +64,33 @@ public actor NestLocalWorkspace {
         cycleTransport = transport as? any NestWorkspaceTransport
     }
 
+    /// Serialize only local storage/projection steps, never a network wait.
+    private func lockLocal() async throws {
+        while busy {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        try Task.checkCancellation()
+        busy = true
+    }
+
+    private func sameSelection(_ selected: NestVisibleRecord, _ current: NestVisibleRecord) -> Bool {
+        guard selected.id == current.id, current.status != .reviewNeeded else { return false }
+        if current.localNonce == selected.localNonce &&
+           current.record.baseRevision == selected.record.baseRevision &&
+           current.record.payload == selected.record.payload { return true }
+        // A promoted local draft retains its nonce and exact payload.
+        if let nonce = selected.localNonce, nonce == current.localNonce,
+           current.record.payload == selected.record.payload,
+           current.record.baseRevision >= selected.record.baseRevision { return true }
+        // The server revision proves it is our own accepted write, not a
+        // different device's edit. JSONB may reorder the returned keys.
+        if let nonce = selected.localNonce, current.localNonce == nil,
+           let receipt = recentAcknowledged[current.id],
+           receipt.nonce == nonce, receipt.payload == selected.record.payload,
+           receipt.base == current.record.baseRevision { return true }
+        return false
+    }
+
     private func visible() async throws -> [NestVisibleRecord] {
         let snapshot = try await snapshots.load()
         let queue = try await outbox.load()
@@ -68,15 +98,13 @@ public actor NestLocalWorkspace {
     }
 
     public func restore() async throws -> [NestVisibleRecord] {
-        guard !busy else { throw NestCloudError.invalidResponse }
-        busy = true
+        try await lockLocal()
         defer { busy = false }
         return try await visible()
     }
 
     public func backup() async throws -> NestWorkspaceBackup {
-        guard !busy else { throw NestCloudError.invalidResponse }
-        busy = true
+        try await lockLocal()
         defer { busy = false }
         let snapshot = try await snapshots.load()
         let queue = try await outbox.load()
@@ -85,9 +113,9 @@ public actor NestLocalWorkspace {
 
     /// Inject a validated read response; no live transport here.
     public func acceptRead(_ data: Data, fetchedAt: Date = Date()) async throws -> [NestVisibleRecord] {
-        guard !busy else { throw NestCloudError.invalidResponse }
-        busy = true
+        try await lockLocal()
         defer { busy = false }
+        guard !syncing else { throw NestCloudError.invalidResponse }
         let snapshot = try NestEditableSnapshot(scope: identity.storageScope, fetchedAt: fetchedAt, rawRead: data)
         try await snapshots.save(snapshot)
         try await outbox.confirmSavedRead(from: snapshots)
@@ -101,8 +129,7 @@ public actor NestLocalWorkspace {
     }
 
     public func createTask(type: String, fields: NestTaskFields) async throws -> [NestVisibleRecord] {
-        guard !busy else { throw NestCloudError.invalidResponse }
-        busy = true
+        try await lockLocal()
         defer { busy = false }
         let request = try fields.create(type: type)
         guard !(try await visible()).contains(where: { $0.id == request.id }) else {
@@ -113,8 +140,7 @@ public actor NestLocalWorkspace {
     }
 
     public func createList(title: String, parent: String? = nil, location: NestSpaceLocation? = nil) async throws -> [NestVisibleRecord] {
-        guard !busy else { throw NestCloudError.invalidResponse }
-        busy = true
+        try await lockLocal()
         defer { busy = false }
         let rows = try await visible()
         if let parent {
@@ -133,14 +159,11 @@ public actor NestLocalWorkspace {
     }
 
     public func scheduleEntry(_ selected: NestVisibleRecord, owner: String, day: String, time: String = "") async throws -> [NestVisibleRecord] {
-        guard !busy else { throw NestCloudError.invalidResponse }
-        busy = true
+        try await lockLocal()
         defer { busy = false }
         let rows = try await visible()
         guard let current = rows.first(where: { $0.id == selected.id }),
-              current.localNonce == selected.localNonce, current.record.baseRevision == selected.record.baseRevision,
-              current.record.payload == selected.record.payload,
-              current.status == .cloudCopy || current.status == .pending,
+              sameSelection(selected, current),
               current.record.row.data.type == "entry", current.record.row.data.deleted != true,
               let parent = current.record.row.data.parent,
               rows.contains(where: { $0.id == parent && $0.record.row.data.type == "list" && $0.record.row.data.deleted != true })
@@ -155,18 +178,15 @@ public actor NestLocalWorkspace {
         guard let done, title == nil else {
             return try await change(selected) { try NestListFields.edit($0, title: title, done: done) }
         }
-        guard !busy else { throw NestCloudError.invalidResponse }
-        busy = true
+        try await lockLocal()
         defer { busy = false }
         let rows = try await visible()
         guard let current = rows.first(where: { $0.id == selected.id }),
-              current.localNonce == selected.localNonce, current.record.baseRevision == selected.record.baseRevision,
-              current.record.payload == selected.record.payload,
-              current.status == .cloudCopy || current.status == .pending,
+              sameSelection(selected, current),
               current.record.row.data.type == "entry", current.record.row.data.deleted != true
         else { throw NestCloudError.invalidResponse }
         let target = NestListTaskLink.task(for: current, rows: rows) ?? current
-        guard target.status == .cloudCopy || target.status == .pending else { throw NestCloudError.invalidResponse }
+        guard target.status != .reviewNeeded else { throw NestCloudError.invalidResponse }
         let request: NestWriteRequest
         if target.id == current.id {
             request = try NestListFields.edit(current.record, done: done)
@@ -205,8 +225,8 @@ public actor NestLocalWorkspace {
     /// Foreground review only. A companion request is not permission to
     /// complete a task from another account or against a stale snapshot.
     public func confirmCompletion(_ review: NestCompletionReview) async throws -> [NestVisibleRecord] {
-        guard !busy, review.account == identity else { throw NestCloudError.invalidResponse }
-        busy = true
+        guard review.account == identity else { throw NestCloudError.invalidResponse }
+        try await lockLocal()
         defer { busy = false }
         let rows = try await visible()
         guard let current = rows.first(where: { $0.id == review.recordID }),
@@ -224,15 +244,11 @@ public actor NestLocalWorkspace {
 
     private func change(_ selected: NestVisibleRecord,
                         build: (NestEditableRecord) throws -> NestWriteRequest) async throws -> [NestVisibleRecord] {
-        guard !busy else { throw NestCloudError.invalidResponse }
-        busy = true
+        try await lockLocal()
         defer { busy = false }
         let rows = try await visible()
         guard let current = rows.first(where: { $0.id == selected.id }),
-              current.status == .cloudCopy || current.status == .pending,
-              current.localNonce == selected.localNonce,
-              current.record.baseRevision == selected.record.baseRevision,
-              current.record.payload == selected.record.payload
+              sameSelection(selected, current)
         else { throw NestCloudError.invalidResponse }
         let request = try build(current.record)
         if let nonce = current.localNonce {
@@ -246,28 +262,37 @@ public actor NestLocalWorkspace {
     /// One bounded pass; caller must refresh from the server and schedule
     /// another pass for newly promoted drafts. No automatic retry loop.
     public func synchronize() async throws -> NestDrainResult {
-        guard !busy, let coordinator else { throw NestCloudError.invalidResponse }
+        guard !busy, !syncing, let coordinator else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
         return try await coordinator.drain()
     }
 
-    /// One bounded send/read cycle with the same injected transport and a
-    /// single workspace guard across all suspension points.
+    /// A bounded exchange. HTTP happens outside the local lock. Each
+    /// acknowledgment and snapshot commit is serialized with local edits.
+    /// A later draft can never be replaced by an older response.
     public func syncCycle() async throws -> NestWorkspaceSyncReport {
-        guard !busy, let coordinator, let cycleTransport else { throw NestCloudError.invalidResponse }
-        busy = true
-        defer { busy = false }
-        let result = try await coordinator.drain()
-        let accepted: Int
-        switch result {
-        case .drained(let count): accepted = count
-        case .conflict(let count, _, _, _): accepted = count
-        case .alreadyRunning: throw NestCloudError.invalidResponse
+        guard !syncing, let cycleTransport else { throw NestCloudError.invalidResponse }
+        syncing = true
+        defer { syncing = false }
+        let initial = try await initialQueue()
+        var accepted = 0
+        if initial.conflict == nil {
+            for operation in initial.pending {
+                try Task.checkCancellation()
+                let request = try operation.request()
+                let response = try await cycleTransport.send(request)
+                try Task.checkCancellation()
+                let proceed = try await applyResponse(operation, request: request, response: response)
+                if !proceed { break }
+                accepted += 1
+            }
         }
         try Task.checkCancellation()
         let raw = try await cycleTransport.readRaw()
         try Task.checkCancellation()
+        try await lockLocal()
+        defer { busy = false }
         let snapshot = try NestEditableSnapshot(scope: identity.storageScope, rawRead: raw)
         try await snapshots.save(snapshot)
         try await outbox.confirmSavedRead(from: snapshots)
@@ -276,19 +301,41 @@ public actor NestLocalWorkspace {
             remaining: queue.pending.count, conflict: queue.conflict)
     }
 
+    private func initialQueue() async throws -> NestOutbox {
+        try await lockLocal()
+        defer { busy = false }
+        return try await outbox.load()
+    }
+
+    private func applyResponse(_ operation: NestPendingWrite, request: NestWriteRequest, response: Data) async throws -> Bool {
+        try await lockLocal()
+        defer { busy = false }
+        switch try NestWriteResult.decode(response, for: request) {
+        case .accepted(let revision):
+            guard try await outbox.acknowledge(id: operation.id, nonce: operation.nonce, response: response)
+            else { throw NestCloudError.invalidResponse }
+            if recentAcknowledged.count >= 256 { recentAcknowledged.removeAll(keepingCapacity: true) }
+            recentAcknowledged[operation.id] = NestPendingWrite(try NestWriteRequest(
+                id: operation.id, base: revision, nonce: operation.nonce, payload: operation.payload))
+            return true
+        case .conflict:
+            try await outbox.recordConflict(id: operation.id, nonce: operation.nonce, response: response)
+            return false
+        }
+    }
+
     public func currentConflict() async throws -> NestStoredConflict? {
-        guard !busy else { throw NestCloudError.invalidResponse }
-        busy = true
+        try await lockLocal()
         defer { busy = false }
         return try await outbox.load().conflict
     }
 
     public func resolveConflict(nonce: UUID, reviewedResponse: Data,
                                 choice: NestConflictChoice) async throws -> [NestVisibleRecord] {
-        guard !busy, let coordinator else { throw NestCloudError.invalidResponse }
-        busy = true
+        guard !syncing, let coordinator else { throw NestCloudError.invalidResponse }
+        try await lockLocal()
         defer { busy = false }
-        guard let conflict = try await outbox.load().conflict,
+        guard !syncing, let conflict = try await outbox.load().conflict,
               conflict.operation.nonce == nonce, conflict.rawResponse == reviewedResponse
         else { throw NestCloudError.invalidResponse }
         // Before discarding a pending local overlay, require a durably saved
