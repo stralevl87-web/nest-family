@@ -39,6 +39,7 @@ struct MacDashboard: View {
     @State private var error: String?
     @State private var deleting: NestVisibleRecord?
     @State private var renaming: NestVisibleRecord?
+    @State private var creatingExpanded = false
     @State private var selectedSpace: NestFamilySpace?
     @AppStorage("nest.mac.fixture.appearance") private var appearance = 0
 
@@ -137,9 +138,20 @@ struct MacDashboard: View {
                 deleteRecord: deleteSpaceRecord)
         }
         .sheet(item: $renaming) { row in
-            FixtureRenameView(initial: row.record.row.data.title) { value in
-                try await renameRecord(row, title: value)
-            }.frame(minWidth: 360, minHeight: 200)
+            if ["task","event"].contains(row.record.row.data.type) {
+                ExpandedFixtureEditor(record: row, defaultOwner: newOwner, defaultDate: dateKey, draftStore: family.drafts) { type, fields, id in
+                    try await saveExpanded(row, type: type, fields: fields, id: id)
+                }
+            } else {
+                FixtureRenameView(initial: row.record.row.data.title) { value in
+                    try await renameRecord(row, title: value)
+                }.frame(minWidth: 360, minHeight: 200)
+            }
+        }
+        .sheet(isPresented: $creatingExpanded) {
+            ExpandedFixtureEditor(record: nil, defaultOwner: newOwner, defaultDate: page == "undated" ? "" : dateKey, draftStore: family.drafts) { type, fields, id in
+                try await saveExpanded(nil, type: type, fields: fields, id: id)
+            }
         }
     }
 
@@ -266,6 +278,7 @@ struct MacDashboard: View {
                         }.labelsHidden()
                         Toggle("Важно", isOn: $important)
                         Button("Добавить") { add() }.disabled(busy || !quickDraftLoaded || quickDraftReadFailed || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Button { creatingExpanded = true } label: { Label("Задача / событие", systemImage: "plus.circle") }.disabled(busy || workspace == nil)
                     }
                 }
                 if page == "search" { TextField("Название, заметка или подзадача", text: $query) }
@@ -348,7 +361,7 @@ struct MacDashboard: View {
     }
     private func autoSyncTick() async {
         let permitted = !busy && !syncing && workspace != nil && !family.closed && phase == .active &&
-            deleting == nil && renaming == nil && family.conflict == nil
+            deleting == nil && renaming == nil && !creatingExpanded && family.conflict == nil
         if syncCadence.shouldRun(now: Date(), online: family.networkAvailable, pending: family.pending > 0, permitted: permitted) {
             await exchange()
         }
@@ -385,6 +398,17 @@ struct MacDashboard: View {
             catch { self.error = error.localizedDescription }
         }
     }
+    private func saveExpanded(_ record: NestVisibleRecord?, type: String, fields: NestTaskFields, id: UUID) async throws {
+        guard workspace != nil, !family.closed else { throw NestCloudError.sessionRejected }
+        while busy { try await Task.sleep(nanoseconds: 20_000_000) }
+        guard !family.closed else { throw NestCloudError.sessionRejected }
+        busy = true; defer { busy = false }
+        rows = try await family.access { active in
+            if let record { return try await active.saveFields(of: record, fields: fields) }
+            return try await active.createTask(type: type, fields: fields, id: id)
+        }
+    }
+
     private var quickDraftFields: NestTaskFields {
         .init(title: title, owner: newOwner, date: page == "undated" ? "" : dateKey, priority: important ? "high" : "normal")
     }
