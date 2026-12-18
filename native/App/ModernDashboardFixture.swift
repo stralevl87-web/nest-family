@@ -408,7 +408,7 @@ struct ModernDashboardFixture: View {
                 }.listRowBackground(NestTheme.surface)
                 Section("Семейная синхронизация") {
                     Text(familyStatus).font(.footnote)
-                    if family?.persistenceWarning == true {
+                    if family.persistenceWarning {
                         Text("Не удалось сохранить вход в Keychain. После перезапуска может потребоваться авторизация.").font(.caption).foregroundStyle(.secondary)
                     }
                     Text("В очереди: \(pending)")
