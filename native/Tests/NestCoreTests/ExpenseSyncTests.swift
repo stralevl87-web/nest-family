@@ -132,11 +132,16 @@ final class ExpenseSyncTests: XCTestCase {
         _ = try await a.catchUp(through: "2026-12-18")
         _ = try await b.catchUp(through: "2026-12-18")
         let l = await a.snapshot(), r = await b.snapshot()
-        if let merged = try? NestExpenseLedger.merge(base: base, local: l, remote: r) {
-            XCTAssertEqual(merged.active.count, 1)
-        } else {
-            XCTAssertEqual(l.active.count, 1); XCTAssertEqual(r.active.count, 1)
-        }
+        let merged = try NestExpenseLedger.merge(base: base, local: l, remote: r)
+        XCTAssertEqual(merged.active.count, 1)
+        XCTAssertEqual(try NestExpenseLedger.merge(base: base, local: r, remote: l), merged)
+        // A different paid amount cannot be silently deduplicated.
+        let c = try NestExpenseStore(root: path.appendingPathComponent("c"))
+        try await c.addRule(rule)
+        let event = try XCTUnwrap(rule.occurrences(in: NestExpenseCalendar.custom(from: "2026-12-18", through: "2026-12-18")).first)
+        try await c.confirm(event.id, scheduledDay: event.day, paidDay: event.day, minor: 2000, today: event.day)
+        let different = await c.snapshot()
+        XCTAssertThrowsError(try NestExpenseLedger.merge(base: base, local: l, remote: different))
     }
     func testCanonicalRPCBodyAfterJournalRoundTrip() async throws {
         let path = root(); defer { try? FileManager.default.removeItem(at: path) }
