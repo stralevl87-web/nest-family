@@ -17,6 +17,14 @@ private struct ExpenseExportDocument: FileDocument {
 @MainActor
 final class ExpenseDemoModel: ObservableObject {
     static let shared = ExpenseDemoModel()
+    static let syncLab = ExpenseDemoModel(isLab: true)
+    let isLab: Bool
+    init(isLab: Bool = false) { self.isLab = isLab }
+    @Published private(set) var journal: NestExpenseSyncJournal?
+    @Published private(set) var online = true
+    @Published private(set) var syncNotice = ""
+    private var journalStore: NestExpenseSyncStore?
+    private var lab: NestExpenseSyncLab?
     @Published private(set) var ledger = NestExpenseLedger()
     @Published private(set) var ready = false
     @Published private(set) var busy = false
@@ -53,6 +61,17 @@ final class ExpenseDemoModel: ObservableObject {
         guard !busy else { return }
         busy = true; defer { busy = false }
         do {
+            if isLab {
+                if journalStore == nil || lab == nil {
+                    let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                        .appendingPathComponent("NestExpenseSyncLabV1", isDirectory: true)
+                    journalStore = try NestExpenseSyncStore(root: dir.appendingPathComponent("client"), family: NestExpenseSyncLab.family, account: NestExpenseSyncLab.account)
+                    lab = try NestExpenseSyncLab(root: dir.appendingPathComponent("server"))
+                }
+                await reloadJournal()
+                ready = true; error = nil
+                return
+            }
             if store == nil {
                 let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
                 store = try NestExpenseStore(root: dir.appendingPathComponent("NestExpenseDemoV1", isDirectory: true))
@@ -65,9 +84,34 @@ final class ExpenseDemoModel: ObservableObject {
         } catch { ready = false; self.error = "Расходы недоступны: " + error.localizedDescription }
     }
     @discardableResult func change(_ operation: (NestExpenseStore) async throws -> Void) async -> Bool {
-        guard ready, !busy, let store else { return false }
+        guard ready, !busy else { return false }
         busy = true; defer { busy = false }
         do {
+            if isLab {
+                guard let journalStore else { return false }
+                let before = await journalStore.snapshot()
+                guard before.conflict == nil else {
+                    error = "Сначала разрешите конфликт версий."; return false
+                }
+                let editor = try NestExpenseStore(transient: before.local)
+                try await operation(editor)
+                let changed = await editor.snapshot()
+                try await journalStore.replaceLocal(expected: before.local, with: changed)
+                await reloadJournal()
+                error = nil
+                // Catch-up after the user's save has committed. Failure must
+                // not make an already saved purchase appear to have failed.
+                do {
+                    let catchup = try NestExpenseStore(transient: changed)
+                    _ = try await catchup.catchUp(through: Self.day())
+                    let caught = await catchup.snapshot()
+                    if caught != changed { try await journalStore.replaceLocal(expected: changed, with: caught) }
+                    await reloadJournal()
+                } catch { self.error = "Сохранено. Автоучёт требует проверки." }
+                syncNotice = "Изменения сохранены локально."
+                return true
+            }
+            guard let store else { return false }
             try await operation(store)
             ledger = await store.snapshot()
             error = nil
@@ -82,6 +126,58 @@ final class ExpenseDemoModel: ObservableObject {
             self.error = "Восстановление заблокировано: в приложении уже есть данные, отличающиеся от резервной копии. Существующие записи не изменены."
             return false
         } catch { self.error = "Не сохранено: " + error.localizedDescription; return false }
+    }
+    private func reloadJournal() async {
+        guard let journalStore else { return }
+        let snapshot = await journalStore.snapshot()
+        journal = snapshot; ledger = snapshot.local
+    }
+    func syncLabNow() async {
+        guard isLab, ready, !busy, let journalStore, let lab else { return }
+        busy = true; defer { busy = false }
+        do {
+            try await journalStore.sync(using: lab)
+            await reloadJournal()
+            if journal?.conflict != nil { syncNotice = "Конфликт. Обе версии сохранены." }
+            else if journal?.dirty == true { syncNotice = "Есть изменения для следующей отправки." }
+            else { syncNotice = "Синхронизировано с имитацией облака." }
+        } catch {
+            await reloadJournal()
+            syncNotice = "Связь прервана или обмен не завершён. Локальные данные сохранены."
+        }
+    }
+    func setLabOnline(_ value: Bool) async {
+        guard !busy, let lab else { return }
+        online = value
+        await lab.setOnline(value)
+        if value { await syncLabNow() }
+        else { syncNotice = "Без сети. Можно продолжать вносить расходы." }
+    }
+    func peerAdd() async {
+        guard !busy, let lab else { return }
+        busy = true; defer { busy = false }
+        do { try await lab.peerAdd(day: Self.day()); syncNotice = "Другое устройство добавило 7,77 BYN. Выполните обмен." }
+        catch { syncNotice = "Не удалось изменить тестовую серверную копию." }
+    }
+    func peerEdit(_ id: UUID) async {
+        guard !busy, let lab else { return }
+        busy = true; defer { busy = false }
+        do { try await lab.peerEdit(id: id); syncNotice = "Другое устройство увеличило выбранный расход на 1 BYN (в исходной валюте). Выполните обмен." }
+        catch { syncNotice = "Изменение невозможно: операция отсутствует на сервере или защищена." }
+    }
+    func dropLabReply() async {
+        guard !busy, let lab else { return }
+        await lab.dropNextAcknowledgement()
+        syncNotice = "Следующая новая отправка будет записана без получения ответа."
+    }
+    func resolveLab(reviewed: NestExpenseCloudSnapshot, local: NestExpenseLedger, keepLocal: Bool) async {
+        guard !busy, let journalStore else { return }
+        busy = true; defer { busy = false }
+        do {
+            try await journalStore.resolve(reviewed: reviewed, reviewedLocal: local, chosen: keepLocal ? local : reviewed.ledger)
+            await reloadJournal()
+            syncNotice = keepLocal ? "Локальная версия выбрана. Отправьте её явно." : "Выбрана серверная версия. Резервная копия сохранена."
+        } catch { syncNotice = "Выбор не применён. Обе версии сохранены." }
     }
 }
 
@@ -105,10 +201,11 @@ enum ExpenseDemoCategories {
 
 @MainActor
 struct ExpenseDemoScreen: View {
-    @StateObject private var model = ExpenseDemoModel.shared
+    @StateObject private var model: ExpenseDemoModel
     @Binding private var quickAddRequest: UUID?
     private let quickEntryActive: Bool
-    init(quickAddRequest: Binding<UUID?> = .constant(nil), quickEntryActive: Bool = true) {
+    init(quickAddRequest: Binding<UUID?> = .constant(nil), quickEntryActive: Bool = true, model: ExpenseDemoModel? = nil) {
+        _model = StateObject(wrappedValue: model ?? ExpenseDemoModel.shared)
         _quickAddRequest = quickAddRequest; self.quickEntryActive = quickEntryActive
     }
     @Environment(\.scenePhase) private var phase
@@ -210,7 +307,13 @@ struct ExpenseDemoScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(NestExpensePlatform.demoLabel).font(.caption).foregroundStyle(.secondary)
+                Text(model.isLab ? "Лаборатория · имитация облака на этом устройстве" : NestExpensePlatform.demoLabel).font(.caption).foregroundStyle(.secondary)
+                if model.isLab { ExpenseSyncLabPanel(model: model) }
+                else {
+                    NavigationLink { ExpenseDemoScreen(model: ExpenseDemoModel.syncLab) } label: {
+                        Label("Проверка синхронизации", systemImage: "arrow.triangle.2.circlepath")
+                    }.buttonStyle(.bordered)
+                }
                 sectionPicker
                 if let error = model.error { Text(error).font(.footnote).foregroundStyle(.red) }
                 if let exportMessage { Text(exportMessage).font(.footnote).foregroundStyle(.secondary) }
