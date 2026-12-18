@@ -102,4 +102,18 @@ final class ExpenseMathTests: XCTestCase {
             XCTAssertFalse(NestExpenseQuickRoute.matches(url), raw)
         }
     }
+
+    func testCSVEmptyHeaderAndMixedCurrencyRows() throws {
+        let empty = String(decoding: NestExpenseExport.csv([]), as: UTF8.self)
+        XCTAssertEqual(empty.components(separatedBy: "\r\n").count, 2)
+        XCTAssertTrue(empty.contains("\"Валюта\""))
+        let first = try row("2025-12-01", 1000, currency: "USD", owner: "a")
+        let second = try row("2026-12-18", 2500, currency: "BYN", owner: "d")
+        let all = String(decoding: NestExpenseExport.csv([second, first]), as: UTF8.self)
+        XCTAssertTrue(all.contains(first.id.uuidString))
+        XCTAssertTrue(all.contains(second.id.uuidString))
+        XCTAssertTrue(all.contains("\"USD\""))
+        XCTAssertTrue(all.contains("\"BYN\""))
+        XCTAssertEqual(all.components(separatedBy: "\r\n").count, 4)
+    }
 }
