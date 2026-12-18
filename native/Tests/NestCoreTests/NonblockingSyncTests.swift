@@ -141,6 +141,25 @@ final class NonblockingSyncTests: XCTestCase {
         } catch {}
     }
 
+    func testOfflineFamilyProofExpiresAndRenewalPreservesScope() throws {
+        let session = try JSONDecoder().decode(NestSession.self, from: Data(#"{"access_token":"a","refresh_token":"r","expires_in":3600,"user":{"id":"00000000-0000-4000-8000-000000000011"}}"#.utf8))
+        let other = try JSONDecoder().decode(NestSession.self, from: Data(#"{"access_token":"b","refresh_token":"r","expires_in":3600,"user":{"id":"00000000-0000-4000-8000-000000000012"}}"#.utf8))
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let family = UUID()
+        let legacy = NestStoredSession(session: session, receivedAt: date)
+        XCTAssertNil(legacy.offlineFamily(now: date))
+        let verified = legacy.markingVerifiedFamily(family, now: date)
+        XCTAssertEqual(verified.offlineFamily(now: date.addingTimeInterval(86400)), family)
+        XCTAssertNil(verified.offlineFamily(now: date.addingTimeInterval(8 * 86400)))
+        XCTAssertNil(verified.offlineFamily(now: date.addingTimeInterval(-1)))
+        let renewed = try verified.renewed(with: session, now: date.addingTimeInterval(3600))
+        XCTAssertEqual(renewed.verifiedFamilyID, family)
+        XCTAssertEqual(renewed.familyVerifiedAt, date)
+        XCTAssertThrowsError(try verified.renewed(with: other))
+        let restored = try JSONDecoder().decode(NestStoredSession.self, from: JSONEncoder().encode(verified))
+        XCTAssertEqual(restored.offlineFamily(now: date), family)
+    }
+
     func testCadenceRetryAndReconnect() {
         var cadence = NestSyncCadence()
         let start = Date(timeIntervalSince1970: 100)
