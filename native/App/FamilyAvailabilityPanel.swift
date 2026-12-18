@@ -74,10 +74,11 @@ struct FamilyAvailabilityPanel: View {
                     Spacer()
                     if loading { ProgressView().controlSize(.small) }
                     else if loaded { Text("\(daily.count)").monospacedDigit().foregroundStyle(.secondary) }
+                    else if error != nil { Image(systemName: "wifi.slash").foregroundStyle(.secondary) }
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").foregroundStyle(.secondary)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
-            if let error {
+            if expanded, let error {
                 Text(error).font(.caption).foregroundStyle(.secondary)
                 Button("Повторить") { Task { await refresh() } }.font(.caption).disabled(loading)
             }
