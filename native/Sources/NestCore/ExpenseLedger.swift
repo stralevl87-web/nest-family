@@ -6,14 +6,16 @@ public struct NestExpenseBudget: Codable, Equatable, Sendable {
     public let month: String? // nil = default for subsequent months
     public let currency: String
     public let limit: Int64? // nil = explicitly disabled
-    public init(month: String? = nil, currency: String, limit: Int64?) throws {
+    public let effectiveFrom: String? // default revision, applies from this month onward
+    public init(month: String? = nil, currency: String, limit: Int64?, effectiveFrom: String? = nil) throws {
         guard month == nil || (month?.count == 7 && NestExpenseCalendar.date((month ?? "") + "-01") != nil),
+              effectiveFrom == nil || (month == nil && effectiveFrom?.count == 7 && NestExpenseCalendar.date((effectiveFrom ?? "") + "-01") != nil),
               currency.utf8.count == 3, currency.utf8.allSatisfy({ (65...90).contains($0) }),
               limit == nil || ((limit ?? 0) > 0 && (limit ?? 0) <= 9_007_199_254_740_991)
         else { throw NestExpenseLedgerError.invalidState }
-        self.month = month; self.currency = currency; self.limit = limit
+        self.month = month; self.currency = currency; self.limit = limit; self.effectiveFrom = effectiveFrom
     }
-    fileprivate var key: String { (month ?? "*") + ":" + currency }
+    fileprivate var key: String { (month.map { "month:" + $0 } ?? effectiveFrom.map { "default:" + $0 } ?? "*") + ":" + currency }
 }
 
 public struct NestExpenseCategory: Codable, Equatable, Identifiable, Sendable {
@@ -61,7 +63,10 @@ public struct NestExpenseLedger: Codable, Equatable, Sendable {
     }
     public func budget(month: String, currency: String) -> Int64? {
         if let exact = budgets.first(where: { $0.month == month && $0.currency == currency }) { return exact.limit }
-        return budgets.first { $0.month == nil && $0.currency == currency }?.limit
+        let defaults = budgets.filter { $0.month == nil && $0.currency == currency }
+        if let revision = defaults.filter({ ($0.effectiveFrom ?? "") <= month })
+            .max(by: { ($0.effectiveFrom ?? "") < ($1.effectiveFrom ?? "") }) { return revision.limit }
+        return nil
     }
     public func budgetStatus(month: String, currency: String) throws -> (remaining: Int64, free: Int64)? {
         guard let limit = budget(month: month, currency: currency) else { return nil }
@@ -92,7 +97,7 @@ public struct NestExpenseLedger: Codable, Equatable, Sendable {
         let ruleIDs = Set(rules.map(\.id))
         guard ruleIDs.count == rules.count, Set(budgets.map(\.key)).count == budgets.count else { throw NestExpenseLedgerError.duplicate }
         for rule in rules { _ = try rule.validated() }
-        for budget in budgets { _ = try NestExpenseBudget(month: budget.month, currency: budget.currency, limit: budget.limit) }
+        for budget in budgets { _ = try NestExpenseBudget(month: budget.month, currency: budget.currency, limit: budget.limit, effectiveFrom: budget.effectiveFrom) }
         for row in expenses {
             _ = try NestExpense(id: row.id, day: row.day, minor: row.minor, currency: row.currency,
                                 category: row.category, owner: row.owner, payer: row.payer, note: row.note,
@@ -261,6 +266,19 @@ public actor NestExpenseStore {
     }
     public func setCoverageStart(_ day: String?) throws {
         var next = value; next.coverageStart = day; try commit(next)
+    }
+    /// Restore only into an empty ledger, or accept an identical retry as a no-op.
+    /// Do not silently combine rules, deleted records or historical budgets from
+    /// divergent copies. The actor rechecks emptiness at the instant of commit.
+    public func restoreEmpty(_ data: Data) throws {
+        guard data.count <= 32_000_000 else { throw NestExpenseLedgerError.sizeLimit }
+        let incoming = try JSONDecoder().decode(NestExpenseLedger.self, from: data).validated()
+        if incoming == value { return }
+        guard value.expenses.isEmpty, value.rules.isEmpty, value.skipped.isEmpty,
+              value.deleted.isEmpty, value.budgets.isEmpty, value.coverageStart == nil,
+              (value.favoriteIDs ?? []).isEmpty, (value.categoryOverrides ?? []).isEmpty
+        else { throw NestExpenseLedgerError.invalidState }
+        try commit(incoming)
     }
     /// Export the complete validated ledger including skipped occurrences and trash.
     public func backup() throws -> Data { try JSONEncoder().encode(value.validated()) }
