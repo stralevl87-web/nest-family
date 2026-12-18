@@ -17,6 +17,8 @@ struct FixtureListsView: View {
     var saveDetails: ((NestVisibleRecord, NestListDetails) async throws -> Void)? = nil
     var restTimer: RestTimerController? = nil
     var attachmentFamily: FamilyBetaSession? = nil
+    var moveList: ((NestVisibleRecord, NestSpaceLocation?) async throws -> Void)? = nil
+    @State private var moving: NestVisibleRecord?
     @State private var detailRecord: NestVisibleRecord?
     @State private var parent: String?
     @State private var title = ""
@@ -51,6 +53,9 @@ struct FixtureListsView: View {
                     Text(selected.record.row.data.title).font(.title2.bold())
                     Text("\(entries.filter { completed($0) }.count) из \(entries.count) выполнено").font(.caption)
                     Button("Переименовать") { editing = selected }.disabled(blocked(selected))
+                    if moveList != nil && attachmentFamily != nil {
+                        Button { moving = selected } label: { Label("Переместить список", systemImage: "folder") }.disabled(blocked(selected))
+                    }
                     Button("В корзину", role: .destructive) { remove(selected) }.disabled(blocked(selected))
                 }.listRowBackground(NestTheme.surface)
                 Section("Пункты") {
@@ -135,6 +140,14 @@ struct FixtureListsView: View {
         }
         .scrollContentBackground(.hidden).background { NestTheme.background.ignoresSafeArea() }
         .navigationTitle(heading)
+        .sheet(item: $moving) { record in
+            if let attachmentFamily, let moveList {
+                FamilyListMoveEditor(family: attachmentFamily, record: record, rows: linkedRows) { destination in
+                    try await moveList(record, destination)
+                    parent = nil; title = ""
+                }
+            }
+        }
         .sheet(item: $scheduling) { entry in
             if let schedule {
                 ListScheduleEditor(entry: entry, defaultOwner: defaultAssignee) { owner, day, time in
