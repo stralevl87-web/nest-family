@@ -1,6 +1,6 @@
 import Foundation
 
-public enum NestExpenseLedgerError: Error { case duplicate, missing, invalidState, sizeLimit }
+public enum NestExpenseLedgerError: Error { case duplicate, missing, invalidState, sizeLimit, restoreConflict }
 
 public struct NestExpenseBudget: Codable, Equatable, Sendable {
     public let month: String? // nil = default for subsequent months
@@ -287,7 +287,7 @@ public actor NestExpenseStore {
         guard value.expenses.isEmpty, value.rules.isEmpty, value.skipped.isEmpty,
               value.deleted.isEmpty, value.budgets.isEmpty, value.coverageStart == nil,
               (value.favoriteIDs ?? []).isEmpty, (value.categoryOverrides ?? []).isEmpty
-        else { throw NestExpenseLedgerError.invalidState }
+        else { throw NestExpenseLedgerError.restoreConflict }
         try commit(incoming)
     }
     /// Export the complete validated ledger including skipped occurrences and trash.
