@@ -26,7 +26,7 @@ struct ExpenseDemoEditor: View {
          defaultDate: Date, existing: NestExpense? = nil, onAdded: @escaping (UUID) -> Void = { _ in }) {
         self.model = model; self.existing = existing; self.onAdded = onAdded
         _amount = State(initialValue: existing.map { NestExpenseInput.decimalString($0.minor) } ?? "")
-        _category = State(initialValue: existing?.category ?? "food")
+        _category = State(initialValue: existing?.category ?? model.categories().first?.0 ?? "food")
         _owner = State(initialValue: existing?.owner ?? defaultOwner)
         _currency = State(initialValue: existing?.currency ?? defaultCurrency)
         _date = State(initialValue: defaultDate)
@@ -36,13 +36,14 @@ struct ExpenseDemoEditor: View {
     }
     private var valid: Bool { (try? NestExpenseInput.minor(amount, currency: currency)) != nil }
     private var visibleCategories: [(String,String,String)] {
-        if allCategories { return ExpenseDemoCategories.items }
+        let available = model.categories(selected: existing?.category)
+        if allCategories { return available }
         var keys: [String] = []
-        for key in [category] + model.ledger.active.suffix(40).reversed().map(\.category) + ExpenseDemoCategories.items.map(\.0) {
-            if !keys.contains(key) && ExpenseDemoCategories.items.contains(where: { $0.0 == key }) { keys.append(key) }
+        for key in [category] + model.ledger.active.suffix(40).reversed().map(\.category) + available.map(\.0) {
+            if !keys.contains(key) && available.contains(where: { $0.0 == key }) { keys.append(key) }
             if keys.count == 6 { break }
         }
-        return keys.compactMap { key in ExpenseDemoCategories.items.first { $0.0 == key } }
+        return keys.compactMap { key in available.first { $0.0 == key } }
     }
     var body: some View {
         NavigationStack {
@@ -124,6 +125,7 @@ struct ExpenseDemoRuleEditor: View {
     @ObservedObject var model: ExpenseDemoModel
     @Environment(\.dismiss) private var dismiss
     let currency: String
+    let existing: NestExpenseRule?
     @State private var title = ""
     @State private var amount = ""
     @State private var category = "housing"
@@ -137,6 +139,27 @@ struct ExpenseDemoRuleEditor: View {
     @State private var automatic = false
     @State private var saving = false
     @State private var error: String?
+    init(model: ExpenseDemoModel, currency: String, existing: NestExpenseRule? = nil) {
+        self.model = model; self.currency = currency; self.existing = existing
+        _category = State(initialValue: existing?.category ?? model.categories().first(where: { $0.0 == "housing" })?.0 ?? model.categories().first?.0 ?? "housing")
+        if let existing {
+            _title = State(initialValue: existing.title)
+            _amount = State(initialValue: NestExpenseInput.decimalString(existing.minor))
+            _owner = State(initialValue: existing.owner)
+            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+            let key = ExpenseDemoModel.day(tomorrow)
+            let upper = Calendar.current.date(byAdding: .year, value: 2, to: tomorrow) ?? tomorrow
+            let upcoming = (try? NestExpenseCalendar.custom(from: key, through: ExpenseDemoModel.day(upper))).flatMap { try? existing.occurrences(in: $0).first?.day } ?? nil
+            let next = upcoming.map(ExpenseDemoModel.date) ?? tomorrow
+            _start = State(initialValue: next)
+            _end = State(initialValue: existing.end.map(ExpenseDemoModel.date) ?? next)
+            _hasEnd = State(initialValue: existing.end != nil)
+            _frequency = State(initialValue: 6)
+            _customInterval = State(initialValue: existing.interval)
+            _customMonths = State(initialValue: existing.cadence == .months)
+            _automatic = State(initialValue: existing.booking == .automatic)
+        }
+    }
     private var cadence: NestExpenseCadence {
         if frequency == 6 { return customMonths ? .months : .days }
         return frequency <= 1 ? .days : .months
@@ -149,7 +172,7 @@ struct ExpenseDemoRuleEditor: View {
                     TextField("Название", text: $title)
                     TextField("Сумма, " + currency, text: $amount).keyboardType(.decimalPad)
                     Picker("Категория", selection: $category) {
-                        ForEach(ExpenseDemoCategories.items, id: \.0) { Text($0.1).tag($0.0) }
+                        ForEach(model.categories(selected: existing?.category), id: \.0) { Text($0.1).tag($0.0) }
                     }
                     Picker("Расход", selection: $owner) {
                         ForEach(["a","d","g"], id: \.self) { Text(ExpenseDemoCategories.owners[$0] ?? $0).tag($0) }
@@ -161,9 +184,10 @@ struct ExpenseDemoRuleEditor: View {
                     }
                     if frequency == 6 {
                         Toggle("Интервал в месяцах", isOn: $customMonths)
-                        Stepper("Каждые \(customInterval)", value: $customInterval, in: 1...120)
+                        Stepper("Каждые \(customInterval)", value: $customInterval, in: 1...(customMonths ? 120 : 366))
                     }
-                    DatePicker("Первый платёж", selection: $start, displayedComponents: .date)
+                    DatePicker(existing == nil ? "Первый платёж" : "Первый платёж по новому правилу", selection: $start, displayedComponents: .date)
+                    if existing != nil { Text("Старое правило действует по сегодня включительно. Новый график начнётся с выбранной будущей даты; прежние записи не меняются.").font(.caption) }
                     Toggle("Есть дата окончания", isOn: $hasEnd)
                     if hasEnd { DatePicker("Последний день", selection: $end, in: start..., displayedComponents: .date) }
                 }
@@ -174,7 +198,7 @@ struct ExpenseDemoRuleEditor: View {
                 if let error { Text(error).foregroundStyle(.red) }
                 Button("Сохранить") { save() }.disabled(saving || model.busy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (try? NestExpenseInput.minor(amount, currency: currency)) == nil)
             }.scrollContentBackground(.hidden).background(NestTheme.background)
-                .navigationTitle("Регулярный расход").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle(existing == nil ? "Регулярный расход" : "Будущие платежи").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
         }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(saving)
     }
@@ -185,8 +209,11 @@ struct ExpenseDemoRuleEditor: View {
             do {
                 let rule = try NestExpenseRule(title: title, start: ExpenseDemoModel.day(start), end: hasEnd ? ExpenseDemoModel.day(end) : nil,
                     cadence: cadence, interval: interval, minor: NestExpenseInput.minor(amount, currency: currency),
-                    currency: currency, category: category, owner: owner, booking: automatic ? .automatic : .confirmation)
-                if await model.change({ try await $0.addRule(rule) }) { dismiss() }
+                    currency: currency, category: category, owner: owner, payer: existing?.payer, booking: automatic ? .automatic : .confirmation)
+                if await model.change({ store in
+                    if let existing { try await store.replaceFutureRule(existing.id, with: rule, today: ExpenseDemoModel.day()) }
+                    else { try await store.addRule(rule) }
+                }) { dismiss() }
                 else { error = model.error ?? "Не удалось сохранить" }
             } catch { self.error = error.localizedDescription }
         }
@@ -221,7 +248,7 @@ struct ExpenseDemoBudgetEditor: View {
                     }
                 }
                 Toggle("Лимит по умолчанию", isOn: $recurring)
-                Text(recurring ? "Меняет базовое правило. Индивидуальные месячные лимиты сохраняются; месяцы без них используют новое значение." : "Только " + month).font(.caption)
+                Text(recurring ? "Новый лимит действует с " + month + ". Прошлые месяцы и индивидуальные лимиты сохраняются." : "Только " + month).font(.caption)
                 if let error { Text(error).foregroundStyle(.red) }
                 Button("Сохранить") {
                     saving = true
@@ -229,7 +256,7 @@ struct ExpenseDemoBudgetEditor: View {
                         defer { saving = false }
                         do {
                             let limit = enabled ? try NestExpenseInput.minor(amount, currency: currency) : nil
-                            let budget = try NestExpenseBudget(month: recurring ? nil : month, currency: currency, limit: limit)
+                            let budget = try NestExpenseBudget(month: recurring ? nil : month, currency: currency, limit: limit, effectiveFrom: recurring ? month : nil)
                             if await model.change({ try await $0.setBudget(budget) }) { dismiss() }
                             else { error = model.error ?? "Не удалось сохранить" }
                         } catch { self.error = error.localizedDescription }
@@ -241,4 +268,66 @@ struct ExpenseDemoBudgetEditor: View {
         }.tint(NestTheme.accent).interactiveDismissDisabled(saving)
     }
 }
+@MainActor
+struct ExpenseCategoryManager: View {
+    @ObservedObject var model: ExpenseDemoModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected: String?
+    @State private var name = ""
+    @State private var error: String?
+    @State private var saving = false
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(selected == nil ? "Новая категория" : "Переименование") {
+                    TextField("Название", text: $name)
+                    Button("Сохранить") {
+                        let id = selected ?? "custom-" + UUID().uuidString.lowercased()
+                        save(id: id, title: name, archived: model.ledger.categoryOverride(id)?.archived ?? false)
+                    }.disabled(saving || model.busy || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if selected != nil { Button("Отменить редактирование") { selected = nil; name = "" } }
+                }.listRowBackground(NestTheme.surface)
+                Section("Категории") {
+                    ForEach(model.categories(includeArchived: true), id: \.0) { item in
+                        let archived = model.ledger.categoryOverride(item.0)?.archived == true
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Label(item.1, systemImage: item.2)
+                                if archived { Text("В архиве").font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer()
+                            Menu {
+                                Button("Переименовать") { selected = item.0; name = item.1 }
+                                Button(archived ? "Вернуть" : "В архив") { save(id: item.0, title: item.1, archived: !archived) }
+                                    .disabled(!archived && model.categories().count <= 1)
+                            } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44) }
+                                .disabled(saving || model.busy)
+                        }
+                    }
+                    Text("Архив скрывает категорию в новых расходах, но сохраняет всю историю.").font(.caption)
+                }.listRowBackground(NestTheme.surface)
+                if let error { Text(error).foregroundStyle(.red) }
+            }.scrollContentBackground(.hidden).background(NestTheme.background)
+                .navigationTitle("Категории")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
+        }.tint(NestTheme.accent).environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(saving)
+    }
+    private func save(id: String, title: String, archived: Bool) {
+        guard !saving else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                let item = try NestExpenseCategory(id: id, name: title, archived: archived)
+                let duplicate = model.categories(includeArchived: true).contains {
+                    $0.0 != id && $0.1.localizedCaseInsensitiveCompare(item.name) == .orderedSame
+                }
+                guard !duplicate else { error = "Категория с таким названием уже существует."; return }
+                if await model.change({ try await $0.setCategory(item) }) { selected = nil; name = ""; error = nil }
+                else { error = model.error ?? "Не удалось сохранить" }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
 #endif
