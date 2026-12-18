@@ -121,7 +121,7 @@ struct FamilyListMoveEditor: View {
                         }
                     } label: {
                         HStack(spacing: 8) {
-                            NestFolderGlyph(icon: space.icon, style: .family(space.id), size: 32)
+                            NestFamilyGlyph(member: space.id, size: 32)
                             Text(space.title).foregroundStyle(Color.primary)
                         }
                     }
