@@ -382,20 +382,6 @@ struct ModernDashboardFixture: View {
 
     private var settings: some View {
         Form {
-            if family == nil {
-            Section("Связь с Apple Watch") {
-                Text(companion.diagnostic).font(.footnote)
-                Text(companion.requestStatus).font(.footnote)
-                Button("Проверить связь") { companion.activate() }
-            }.listRowBackground(NestTheme.surface)
-            Section("Виджеты и устройства") {
-                NavigationLink("Установка и диагностика") { DeviceAcceptanceScreen() }
-            }.listRowBackground(NestTheme.surface)
-            Section("Интерактивный виджет") {
-                NavigationLink("Тест виджета") { DemoActionScreen() }
-                Text("Виджет «NEST · Задачи» использует текущие дела деморежима. Старый тест остаётся отдельным.").font(.footnote)
-            }.listRowBackground(NestTheme.surface)
-            }
             Section("Оформление") {
                 Picker("Тема", selection: $appearance) {
                     Text("Как в системе").tag(0)
@@ -403,14 +389,7 @@ struct ModernDashboardFixture: View {
                     Text("Тёмная").tag(2)
                 }
             }.listRowBackground(NestTheme.surface)
-            if family == nil {
-            Section("Напоминания") {
-                NavigationLink("Локальные уведомления") { DemoReminderScreen() }
-            }.listRowBackground(NestTheme.surface)
-            Section("Синхронизация") {
-                NavigationLink("Тест двух устройств") { DemoSyncScreen() }
-            }.listRowBackground(NestTheme.surface)
-            } else {
+            if family != nil {
                 Section("Семейная синхронизация") {
                     Text(familyStatus).font(.footnote)
                     if family?.persistenceWarning == true {
@@ -442,12 +421,7 @@ struct ModernDashboardFixture: View {
                         Text("\(rows.filter { $0.record.row.data.deleted == true }.count)").foregroundStyle(.secondary)
                     }
                 }
-                if family == nil {
-                    NavigationLink("Резервные копии") { DemoBackupScreen() }
-                    Label("Изолированное демо", systemImage: "lock.shield")
-                    Text("Изменения сохраняются локально. Семейная база и рабочее приложение не затрагиваются.")
-                }
-                if let exit { Button(family == nil ? "Вернуться к тестам" : "Выйти") { exit() }.disabled(busy) }
+                if let exit { Button("Выйти") { exit() }.disabled(busy) }
                 Button("Перечитать локальные данные") { Task { await load() } }.disabled(busy)
             }.listRowBackground(NestTheme.surface)
         }.scrollContentBackground(.hidden)
