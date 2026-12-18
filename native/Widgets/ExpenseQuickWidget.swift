@@ -34,7 +34,7 @@ private struct ExpenseQuickView: View {
             Color(red: 0.25, green: 0.41, blue: 0.34).opacity(0.13)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("NEST. Добавить расход в деморежиме")
+        .accessibilityLabel("NEST. Добавить расход")
     }
 }
 struct NestExpenseQuickWidget: Widget {
@@ -43,7 +43,7 @@ struct NestExpenseQuickWidget: Widget {
             ExpenseQuickView()
         }
         .configurationDisplayName("NEST · Добавить расход")
-        .description("Открывает форму нового расхода в локальном демо. Не показывает суммы и не записывает данные автоматически.")
+        .description("Открывает форму нового семейного расхода. Не показывает суммы и не записывает данные автоматически.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
