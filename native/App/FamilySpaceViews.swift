@@ -34,6 +34,9 @@ struct FamilySpaceFolderView: View {
     let schedule: (NestVisibleRecord, String, String, String) async throws -> Void
     var restTimer: RestTimerController? = nil
     var attachmentFamily: FamilyBetaSession? = nil
+    var moveList: ((NestVisibleRecord, NestSpaceLocation?) async throws -> Void)? = nil
+    @State private var layouts: [NestCategoryLayout] = []
+    @State private var editingCategories = false
     @Environment(\.dismiss) private var dismiss
     @State private var selectedCategory: NestSpaceCategory?
     @State private var deleting: NestVisibleRecord?
@@ -43,7 +46,7 @@ struct FamilySpaceFolderView: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(space.categories) { category in
+                ForEach(NestCategoryLayout.resolved(space: space, layout: layouts.first { $0.space == space.id }, rows: rows)) { category in
                     let location = NestSpaceLocation(space: space.id, category: category.id)
                     Button { selectedCategory = category } label: {
                         HStack {
@@ -57,7 +60,23 @@ struct FamilySpaceFolderView: View {
                     }.buttonStyle(.plain)
                     .listRowBackground(NestTheme.surface)
                 }
+                if attachmentFamily != nil {
+                    Button { editingCategories = true } label: { Label("Настроить категории", systemImage: "slider.horizontal.3") }
+                }
                 if let error { Text(error).foregroundStyle(.red) }
+            }
+            .task {
+                guard let attachmentFamily else { return }
+                layouts = attachmentFamily.cachedCategoryLayouts()
+                if let updated = try? await attachmentFamily.readCategoryLayouts() { layouts = updated }
+            }
+            .sheet(isPresented: $editingCategories) {
+                if let attachmentFamily {
+                    FamilyCategoryEditor(family: attachmentFamily, space: space) { saved in
+                        layouts.removeAll { $0.space == saved.space }
+                        layouts.append(saved)
+                    }
+                }
             }
             .navigationTitle(space.title)
             .scrollContentBackground(.hidden)
@@ -69,7 +88,7 @@ struct FamilySpaceFolderView: View {
                     busy: busy,
                     create: { title, parent in try await create(title, parent, parent == nil ? location : nil) },
                     update: update, remove: { deleting = $0 },
-                    heading: category.title, linkedRows: rows, defaultAssignee: ["a","d"].contains(space.id) ? space.id : "g", schedule: schedule, saveDetails: saveDetails, restTimer: category.id == "rest" || category.id == "leisure" ? restTimer : nil, attachmentFamily: attachmentFamily
+                    heading: category.title, linkedRows: rows, defaultAssignee: ["a","d"].contains(space.id) ? space.id : "g", schedule: schedule, saveDetails: saveDetails, restTimer: category.id == "rest" || category.id == "leisure" ? restTimer : nil, attachmentFamily: attachmentFamily, moveList: moveList
                 )
             }
             .toolbar {
