@@ -174,10 +174,14 @@ struct ExpenseDemoScreen: View {
             NestExpenseSearch.matches($0, query: query, categoryName: model.categoryName($0.category))
         }.sorted { $0.day > $1.day }
     }
-    private func exportCSV() {
+    private func exportCSV(all: Bool = false) {
+        guard model.ready, !model.busy, !showingExport else { return }
+        let rows = all ? model.ledger.active : historyMatches
+        guard all || range != nil else { return }
         exportType = .commaSeparatedText
-        exportName = "NEST-expenses-" + today
-        exportDocument = ExpenseExportDocument(data: NestExpenseExport.csv(historyMatches))
+        exportName = (all ? "NEST-expenses-all-" : "NEST-expenses-filtered-") + today
+        exportDocument = ExpenseExportDocument(data: NestExpenseExport.csv(rows))
+        exportMessage = nil
         showingExport = true
     }
     private func exportBackup() {
@@ -651,9 +655,17 @@ struct ExpenseDemoScreen: View {
             ForEach(matches) { operationRow($0) }
             card {
                 Label("Экспорт и резервная копия", systemImage: "square.and.arrow.up").font(.headline)
-                Button("Экспорт найденных операций в CSV") { exportCSV() }
-                    .disabled(matches.isEmpty || model.busy)
-                Text("CSV учитывает выбранный период, валюту, члена семьи, категорию и поиск. Подходит для Excel и Numbers.").font(.caption).foregroundStyle(.secondary)
+                Button("Экспорт по фильтрам · CSV (\(matches.count))") { exportCSV() }
+                    .disabled(range == nil || model.busy || showingExport)
+                Text("Учитывает выбранный период, валюту, члена семьи, категорию и поиск.").font(.caption).foregroundStyle(.secondary)
+                if range == nil {
+                    Text("Проверьте даты периода или выберите экспорт всех операций.").font(.caption).foregroundStyle(.orange)
+                } else if matches.isEmpty {
+                    Text("По текущим фильтрам нет операций. CSV будет содержать только заголовки.").font(.caption).foregroundStyle(.secondary)
+                }
+                Button("Экспорт всех операций · CSV (\(model.ledger.active.count))") { exportCSV(all: true) }
+                    .disabled(model.busy || showingExport)
+                Text("Все даты, валюты и члены семьи, независимо от фильтров. Без корзины и будущих платежей. Подходит для Excel и Numbers.").font(.caption).foregroundStyle(.secondary)
                 Button("Сохранить полную копию расходов (JSON)") { exportBackup() }.disabled(model.busy)
                 Text("Все локальные расходы, платежи, бюджеты и корзина.").font(.caption).foregroundStyle(.secondary)
                 Button("Восстановить из JSON") {
