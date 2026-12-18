@@ -108,8 +108,7 @@ struct ExpandedFixtureEditor: View {
                     Text("Проверьте дату, время, повторение и длину полей.").font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
-                    Label("Сохранение локально · демо", systemImage: "internaldrive")
-                    Text("Напоминания и подзадачи пока не редактируются здесь.").font(.caption).foregroundStyle(.secondary)
+                    Text("Напоминания и подзадачи можно настроить после сохранения задачи.").font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(NestTheme.surface)
             }
             .scrollContentBackground(.hidden).background(NestTheme.background)
