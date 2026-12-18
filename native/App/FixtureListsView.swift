@@ -37,7 +37,10 @@ struct FixtureListsView: View {
 
     var body: some View {
         List {
-            if let restTimer { RestTimerPanel(controller: restTimer).listRowBackground(NestTheme.surface) }
+            if let restTimer {
+                RestTimerPanel(controller: restTimer).listRowBackground(NestTheme.surface)
+                if selected == nil { RestActivityLibrary(controller: restTimer) }
+            }
             if let message {
                 Section { Text(message).foregroundStyle(.red) }.listRowBackground(NestTheme.surface)
             }
@@ -106,7 +109,7 @@ struct FixtureListsView: View {
                     }
                 }.listRowBackground(NestTheme.surface)
             } else {
-                Section("Семейные списки") {
+                Section(restTimer == nil ? "Семейные списки" : "Свои списки занятий") {
                     ForEach(lists) { list in
                         Button { parent = list.id; title = "" } label: {
                             HStack {
