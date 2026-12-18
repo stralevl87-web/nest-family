@@ -439,7 +439,7 @@ struct ExpenseDemoScreen: View {
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
                 guard !Task.isCancelled else { return }
-                if phase == .active, !showAdd, edit == nil, refund == nil, occurrence == nil, pausing == nil,
+                if phase == .active, quickEntryActive, !showAdd, edit == nil, refund == nil, occurrence == nil, pausing == nil,
                    !showCoverage, !showRule, editingRule == nil, !showCategories, !showBudget,
                    !showingExport, !showingImport, !confirmRestore, deleting == nil, ending == nil,
                    model.journal?.conflict == nil {
