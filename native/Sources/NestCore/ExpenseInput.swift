@@ -68,3 +68,13 @@ public enum NestExpenseExport {
         return Data(("\u{FEFF}" + ([header] + records).joined(separator: "\r\n") + "\r\n").utf8)
     }
 }
+
+
+/// Debug quick-entry shortcut. No financial values or account identifiers
+/// in the URL. Opening the route never writes an expense.
+public enum NestExpenseQuickRoute {
+    public static let url = URL(string: "nest-family://demo-expenses/new")!
+    public static func matches(_ candidate: URL) -> Bool {
+        candidate.absoluteString == url.absoluteString
+    }
+}
