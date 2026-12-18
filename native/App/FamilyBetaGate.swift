@@ -223,6 +223,13 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         guard !closed else { throw NestCloudError.sessionRejected }
     }
 
+    func attachmentTransport() async throws -> NestAttachmentTransport {
+        let family = try await checkScope()
+        guard !closed else { throw NestCloudError.sessionRejected }
+        return try NestAttachmentTransport(project: URL(string: Self.project)!, key: Self.publicKey,
+            family: family, account: identity.userID, session: session.session)
+    }
+
     func close() async {
         restTimer.close()
         closed = true
