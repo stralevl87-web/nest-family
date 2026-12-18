@@ -14,10 +14,11 @@ This branch is based on the installed native/v1.1-sync line. Do not deploy or me
 - Optional one-time local account-scoped profile selection for default personal + shared agenda. Full family access stays unchanged. Each device needs its own initial selection.
 - Device-local rest timer with 36 preset activities in six collapsible groups, adjustable durations, optional custom quick activity, and personal list entries in Rest/Leisure categories. One active timer per account/device, persistent deadline, pause/resume/stop, compact Day panel and permission-dependent local notification. No automatic checklist completion or spouse alerts.
 - Native attachment import from Photos and Files, in-memory PDF/photo preview, private Storage bucket and membership-scoped RPCs. 10 MiB per file; HEIC and oversized images are converted to JPEG where possible. Both parents can hide/restore attachments; no physical deletion or public URLs generated. Upload requires an already synchronized entry and network access; retries retain an immutable ID while the attachment sheet remains open.
-- Twenty-five new core tests (expected 147 total if baseline was 122).
+- Shared revisioned category layouts: add, rename and reorder existing categories without changing identifiers; no category deletion. Category editor requires network. Known layouts are cached by account, and custom category IDs referenced by lists remain reachable if the server is unavailable. Move lists between spaces/categories or back to ordinary Lists using existing offline outbox; list/entry IDs and attachment references stay unchanged.
+- Twenty-eight new core tests (expected 150 total if baseline was 122).
 
 ## Not yet implemented or deployed
-- Editable categories and moving existing lists.
+- Category layout migration and rollback smoke test not deployed; verify two-parent updates, conflict handling, and moves on devices.
 - End-to-end acceptance of personal/common Day filtering and task/list linking; web client parity.
 - Schedule UI and separate authenticated RPC migration written, not deployed or verified. Both parents see all schedule titles and times. Only the owner can edit their periods. Keep schedule separate from ordinary events and creation notifications.
 - Verify timer builds and on-device notification delivery, including lock screen, permission denial and app restart. Cold offline account restoration is still limited by the existing login flow.
@@ -33,6 +34,6 @@ git worktree add --track -b native/v2.0-family-spaces ~/NEST-v2 origin/native/v2
 cd ~/NEST-v2/native
 bash scripts/check-family-release.sh
 ```
-The existing worktree remains on the installed release branch. Do not install this development build merely to run tests. Check expected total of 147 core tests if the baseline is 122. No cloud calls should occur during these unit tests.
+The existing worktree remains on the installed release branch. Do not install this development build merely to run tests. Check expected total of 150 core tests if the baseline is 122. No cloud calls should occur during these unit tests.
 
 Before release: check both parent accounts, folder creation, checklist, edit, delete/restore, restart/offline, existing data and widgets. Confirm native builds and signed-device installation. Additive migrations only and never apply without checking the production schema.
