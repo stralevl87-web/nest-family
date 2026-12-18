@@ -13,7 +13,7 @@ public struct NestSpaceLocation: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-public struct NestSpaceCategory: Identifiable, Equatable, Sendable {
+public struct NestSpaceCategory: Identifiable, Hashable, Sendable {
     public let id: String
     public let title: String
     public let icon: String
