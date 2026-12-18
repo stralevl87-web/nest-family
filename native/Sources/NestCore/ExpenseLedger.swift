@@ -137,15 +137,21 @@ public struct NestExpenseLedger: Codable, Equatable, Sendable {
 /// One actor per isolated workspace. Atomic file replacement; memory changes only
 /// after successful durable-file write. Not a multi-process or cloud writer.
 public actor NestExpenseStore {
-    private let file: URL
+    private let file: URL?
     private var value: NestExpenseLedger
     public init(root: URL) throws {
-        file = root.appendingPathComponent("expense-ledger-v1.json")
+        let file = root.appendingPathComponent("expense-ledger-v1.json")
+        self.file = file
         if FileManager.default.fileExists(atPath: file.path) {
             let attrs = try FileManager.default.attributesOfItem(atPath: file.path)
             guard ((attrs[.size] as? NSNumber)?.int64Value ?? Int64.max) <= 32_000_000 else { throw NestExpenseLedgerError.sizeLimit }
             value = try JSONDecoder().decode(NestExpenseLedger.self, from: Data(contentsOf: file)).validated()
         } else { value = NestExpenseLedger() }
+    }
+    /// Scratch editor for a sync journal. No secondary durable ledger is created.
+    /// The caller must commit the result to the journal before reporting success.
+    public init(transient ledger: NestExpenseLedger) throws {
+        file = nil; value = try ledger.validated()
     }
     public func snapshot() -> NestExpenseLedger { value }
     private func commit(_ next: NestExpenseLedger) throws {
@@ -154,8 +160,10 @@ public actor NestExpenseStore {
         encoder.outputFormatting = [.sortedKeys]
         let bytes = try encoder.encode(next)
         guard bytes.count <= 32_000_000 else { throw NestExpenseLedgerError.sizeLimit }
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try bytes.write(to: file, options: .atomic)
+        if let file {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try bytes.write(to: file, options: .atomic)
+        }
         value = next
     }
     public func add(_ row: NestExpense) throws {
