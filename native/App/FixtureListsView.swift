@@ -29,7 +29,7 @@ struct FixtureListsView: View {
     var body: some View {
         List {
             Section {
-                Label("Демо · локальные данные", systemImage: "internaldrive").font(.caption).foregroundStyle(.secondary)
+                Label("Семейные списки", systemImage: "internaldrive").font(.caption).foregroundStyle(.secondary)
                 if let message { Text(message).foregroundStyle(.red) }
             }.listRowBackground(NestTheme.surface)
             if let selected {
