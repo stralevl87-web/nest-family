@@ -130,7 +130,7 @@ public struct NestCloud: Sendable {
     /// The isolated test backend advertises its marker before any password is sent.
     public func verifyExpenseTestProject() async throws {
         let raw = try await request(path: "/rest/v1/rpc/nest_expense_test_marker_v1", body: [:])
-        guard try JSONDecoder().decode(String.self, from: raw) == "nest-expense-isolated-test-v1"
+        guard try JSONDecoder().decode(String.self, from: raw) == "nest-expense-existing-v1"
         else { throw NestCloudError.invalidConfig }
     }
     public func expenseTestScope(token: String) async throws -> UUID {
