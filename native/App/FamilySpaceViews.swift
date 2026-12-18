@@ -28,7 +28,7 @@ struct FamilySpaceFolderView: View {
     let space: NestFamilySpace
     let rows: [NestVisibleRecord]
     let busy: Bool
-    let create: (String, String?, NestSpaceLocation?) async throws -> Void
+    let create: (String, String?, NestSpaceLocation?, UUID) async throws -> Void
     let update: (NestVisibleRecord, String?, Bool?) async throws -> Void
     let saveDetails: (NestVisibleRecord, NestListDetails) async throws -> Void
     let schedule: (NestVisibleRecord, String, String, String) async throws -> Void
@@ -86,9 +86,9 @@ struct FamilySpaceFolderView: View {
                 FixtureListsView(
                     rows: NestFamilySpaces.lists(in: location, rows: rows),
                     busy: busy,
-                    create: { title, parent in try await create(title, parent, parent == nil ? location : nil) },
+                    create: { title, parent, id in try await create(title, parent, parent == nil ? location : nil, id) },
                     update: update, remove: { deleting = $0 },
-                    heading: category.title, linkedRows: rows, defaultAssignee: ["a","d"].contains(space.id) ? space.id : "g", schedule: schedule, saveDetails: saveDetails, restTimer: category.id == "rest" || category.id == "leisure" ? restTimer : nil, attachmentFamily: attachmentFamily, moveList: moveList
+                    heading: category.title, linkedRows: rows, defaultAssignee: ["a","d"].contains(space.id) ? space.id : "g", schedule: schedule, saveDetails: saveDetails, restTimer: category.id == "rest" || category.id == "leisure" ? restTimer : nil, attachmentFamily: attachmentFamily, moveList: moveList, inputScope: space.id + "-" + category.id
                 )
             }
             .toolbar {
