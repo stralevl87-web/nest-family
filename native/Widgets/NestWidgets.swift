@@ -120,8 +120,6 @@ struct NestDemoSummaryWidget: Widget {
     var body: some Widget {
         NestSummaryWidget()
         #if DEBUG
-        NestDemoSummaryWidget()
-        NestDemoTasksWidget()
         NestExpenseQuickWidget()
         #endif
     }
