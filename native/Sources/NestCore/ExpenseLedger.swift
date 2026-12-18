@@ -293,3 +293,60 @@ public actor NestExpenseStore {
     /// Export the complete validated ledger including skipped occurrences and trash.
     public func backup() throws -> Data { try JSONEncoder().encode(value.validated()) }
 }
+
+
+/// Conservative three-way merge for independently edited family ledgers.
+/// Conflicts never return a partial result or silently select a winner.
+public enum NestExpenseMergeError: Error, Equatable, Sendable {
+    case conflictingRecord(String)
+    case invalidCombination
+}
+public extension NestExpenseLedger {
+    static func merge(base: Self, local: Self, remote: Self) throws -> Self {
+        _ = try base.validated(); _ = try local.validated(); _ = try remote.validated()
+        func choose<T: Equatable>(_ b: T, _ l: T, _ r: T, key: String) throws -> T {
+            if l == r { return l }
+            if l == b { return r }
+            if r == b { return l }
+            throw NestExpenseMergeError.conflictingRecord(key)
+        }
+        func records<T: Equatable>(_ b: [T], _ l: [T], _ r: [T],
+                                   key: (T) -> String, label: String) throws -> [T] {
+            let bm = Dictionary(uniqueKeysWithValues: b.map { (key($0), $0) })
+            let lm = Dictionary(uniqueKeysWithValues: l.map { (key($0), $0) })
+            let rm = Dictionary(uniqueKeysWithValues: r.map { (key($0), $0) })
+            return try Set(bm.keys).union(lm.keys).union(rm.keys).sorted().compactMap { id in
+                try choose(bm[id], lm[id], rm[id], key: label + ":" + id)
+            }
+        }
+        func flags<T: Hashable>(_ b: Set<T>, _ l: Set<T>, _ r: Set<T>) -> Set<T> {
+            // Boolean membership changes on opposite branches can only agree.
+            b.subtracting(b.subtracting(l)).subtracting(b.subtracting(r))
+                .union(l.subtracting(b)).union(r.subtracting(b))
+        }
+        // A concurrent deletion/restoration and edit of the same row needs
+        // review, even though the row and its tombstone are stored separately.
+        let bRows = Dictionary(uniqueKeysWithValues: base.expenses.map { ($0.id, $0) })
+        let lRows = Dictionary(uniqueKeysWithValues: local.expenses.map { ($0.id, $0) })
+        let rRows = Dictionary(uniqueKeysWithValues: remote.expenses.map { ($0.id, $0) })
+        for id in Set(bRows.keys).union(lRows.keys).union(rRows.keys) {
+            if (local.deleted.contains(id) != base.deleted.contains(id) && rRows[id] != bRows[id]) ||
+               (remote.deleted.contains(id) != base.deleted.contains(id) && lRows[id] != bRows[id]) {
+                throw NestExpenseMergeError.conflictingRecord("expense:" + id.uuidString)
+            }
+        }
+        var next = Self()
+        next.expenses = try records(base.expenses, local.expenses, remote.expenses, key: { $0.id.uuidString }, label: "expense")
+        next.rules = try records(base.rules, local.rules, remote.rules, key: { $0.id.uuidString }, label: "rule")
+        next.budgets = try records(base.budgets, local.budgets, remote.budgets, key: { $0.key }, label: "budget")
+        next.categoryOverrides = try records(base.categoryOverrides ?? [], local.categoryOverrides ?? [], remote.categoryOverrides ?? [], key: { $0.id }, label: "category")
+        next.deleted = flags(base.deleted, local.deleted, remote.deleted)
+        next.skipped = flags(base.skipped, local.skipped, remote.skipped)
+        next.favoriteIDs = flags(base.favoriteIDs ?? [], local.favoriteIDs ?? [], remote.favoriteIDs ?? [])
+        next.coverageStart = try choose(base.coverageStart, local.coverageStart, remote.coverageStart, key: "coverage")
+        // Refund caps, recurring-key uniqueness, rule references and limits
+        // are checked after merging. Never publish an invalid combination.
+        do { return try next.validated() }
+        catch { throw NestExpenseMergeError.invalidCombination }
+    }
+}
