@@ -20,12 +20,20 @@ final class ExpenseDemoModel: ObservableObject {
     static let syncLab = ExpenseDemoModel(isLab: true)
     let isLab: Bool
     private let connection: NestExpenseTestConnection?
-    var isConnected: Bool { connection != nil }
+    private weak var familySession: FamilyBetaSession?
+    private let connectedScope: (family: UUID, account: UUID, projectHost: String)?
+    var isConnected: Bool { connectedScope != nil }
     var usesJournal: Bool { isLab || isConnected }
     @Published private(set) var sessionEnded = false
     @Published var automaticExchange = false
     init(isLab: Bool = false, connection: NestExpenseTestConnection? = nil) {
         self.isLab = isLab; self.connection = connection
+        connectedScope = connection.map { ($0.family, $0.account, $0.projectHost) }
+    }
+    init(familySession: FamilyBetaSession, family: UUID, account: UUID) {
+        self.isLab = false; self.connection = nil; self.familySession = familySession
+        connectedScope = (family, account, "hpwdogwajcpoirekmnep.supabase.co")
+        automaticExchange = true
     }
     func closeConnection() async {
         sessionEnded = true; automaticExchange = false
@@ -73,12 +81,12 @@ final class ExpenseDemoModel: ObservableObject {
         guard !busy, !sessionEnded else { return }
         busy = true; defer { busy = false }
         do {
-            if let connection {
+            if let scope = connectedScope {
                 if journalStore == nil {
                     let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
                         .appendingPathComponent("NestExpenseConnectedV1", isDirectory: true)
-                        .appendingPathComponent(connection.projectHost, isDirectory: true)
-                    journalStore = try NestExpenseSyncStore(root: dir, family: connection.family, account: connection.account)
+                        .appendingPathComponent(scope.projectHost, isDirectory: true)
+                    journalStore = try NestExpenseSyncStore(root: dir, family: scope.family, account: scope.account)
                 }
                 await reloadJournal()
                 ready = true; error = nil
@@ -150,6 +158,7 @@ final class ExpenseDemoModel: ObservableObject {
     private func reloadJournal() async {
         guard !sessionEnded, let journalStore else { return }
         let snapshot = await journalStore.snapshot()
+        guard !sessionEnded else { return }
         journal = snapshot; ledger = snapshot.local
     }
     private func catchUpLab() async throws {
@@ -165,7 +174,8 @@ final class ExpenseDemoModel: ObservableObject {
     func syncLabNow() async {
         guard usesJournal, ready, !busy, !sessionEnded, let journalStore else { return }
         let transport: any NestExpenseCloudTransport
-        if let connection { transport = connection }
+        if let familySession { transport = familySession }
+        else if let connection { transport = connection }
         else if let lab { transport = lab }
         else { return }
         busy = true; defer { busy = false }
@@ -419,7 +429,11 @@ struct ExpenseDemoScreen: View {
                 restoreMessage = "Не удалось прочитать резервную копию: " + error.localizedDescription
             }
         }
-        .task { await model.load(); consumeQuickAdd() }
+        .task {
+            await model.load()
+            if model.isConnected, model.automaticExchange { await model.syncLabNow() }
+            consumeQuickAdd()
+        }
         .task(id: model.automaticExchange) {
             guard model.isConnected, model.automaticExchange else { return }
             while !Task.isCancelled {
