@@ -38,6 +38,19 @@ final class RestTimerTests: XCTestCase {
         XCTAssertTrue(timer.finished(at: end))
     }
 
+    func testRestCatalogIsCompleteAndValid() throws {
+        let groups = NestRestCatalog.groups
+        let activities = groups.flatMap(\.activities)
+        XCTAssertEqual(groups.count, 6)
+        XCTAssertEqual(activities.count, 36)
+        XCTAssertEqual(Set(groups.map(\.id)).count, groups.count)
+        XCTAssertEqual(Set(activities.map(\.id)).count, activities.count)
+        for activity in activities {
+            XCTAssertFalse(activity.icon.isEmpty)
+            XCTAssertNoThrow(try NestRestTimer(title: activity.title, minutes: activity.minutes, now: start))
+        }
+    }
+
     func testValidationAndLabels() throws {
         XCTAssertThrowsError(try NestRestTimer(title: " ", minutes: 5))
         XCTAssertThrowsError(try NestRestTimer(title: "Отдых", minutes: 0))
