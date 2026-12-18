@@ -71,6 +71,8 @@ begin
     'weekdays',to_jsonb(weekdays),'repeatUntil',case when until_day is null then null else to_char(until_day,'YYYY-MM-DD') end,
     'excludedDays',to_jsonb(exceptions));
  end if;
+ -- Serialize creation as well as updates, so two concurrent retries cannot race.
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('nest-availability:'||p_family::text||':'||p_id::text,0));
  select * into existing from public.nest_availability_v1 where family_id=p_family and id=p_id for update;
  if not found then
   if deleting or p_base<>0 then raise exception 'Schedule conflict' using errcode='40001'; end if;
