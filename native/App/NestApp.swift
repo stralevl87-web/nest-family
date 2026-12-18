@@ -224,63 +224,13 @@ import Network
     }
 }
 
-#if DEBUG
-private final class NestDemoLaunchDelegate: NSObject, UIApplicationDelegate {
-    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        let args = ProcessInfo.processInfo.arguments
-        let enabled = !args.contains("--test-hub") && !args.contains("--family-preview") && !args.contains("--normal-mode") && !args.contains("--offline-edit-fixture") &&
-            (args.contains("--modern-ui-fixture") || UserDefaults.standard.bool(forKey: "nest.debug.modern-demo-enabled"))
-        if enabled {
-            DemoPhoneCompanion.shared.activate()
-        }
-        return true
-    }
-}
-#endif
-
 @main struct NestApp: App {
-    @StateObject private var store = FamilyStore()
-    #if DEBUG
-    @UIApplicationDelegateAdaptor(NestDemoLaunchDelegate.self) private var demoLaunchDelegate
-    private let modernDemo: Bool
-    private let offlineDemo: Bool
-    private let familyPreview: Bool
-    private let normalMode: Bool
-    init() {
-        let args = ProcessInfo.processInfo.arguments
-        let defaults = UserDefaults.standard
-        let key = "nest.debug.modern-demo-enabled"
-        offlineDemo = args.contains("--offline-edit-fixture")
-        familyPreview = args.contains("--family-preview")
-        normalMode = args.contains("--normal-mode")
-        if !args.contains("--modern-ui-fixture") || normalMode || offlineDemo || familyPreview || args.contains("--test-hub") {
-            defaults.removeObject(forKey: key)
-            UserDefaults(suiteName: WidgetSnapshot.group)?.removeObject(forKey: "nest-demo-widget-summary-v1")
-            UserDefaults(suiteName: WidgetSnapshot.group)?.removeObject(forKey: "nest-demo-workspace-enabled-v1")
-            WidgetCenter.shared.reloadTimelines(ofKind: "NestDemoTasks")
-            WidgetCenter.shared.reloadTimelines(ofKind: "NestDemoToday")
-        } else if args.contains("--modern-ui-fixture") {
-            defaults.set(true, forKey: key)
-        }
-        modernDemo = defaults.bool(forKey: key)
-    }
-    #endif
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if normalMode {
-                HomeView(store: store)
-            } else if offlineDemo {
-                OfflineEditFixture()
-            } else {
-                if ProcessInfo.processInfo.arguments.contains("--test-hub") || familyPreview || ProcessInfo.processInfo.arguments.contains("--modern-ui-fixture") {
-                    NativeTestHub(initial: familyPreview ? .preview : modernDemo ? .demo : .menu)
-                } else {
-                    FamilyBetaGate(exit: {})
-                }
-            }
+            FamilyBetaGate(exit: {})
             #else
-            HomeView(store: store)
+            HomeView(store: FamilyStore())
             #endif
         }
     }
