@@ -86,4 +86,20 @@ final class ExpenseMathTests: XCTestCase {
         XCTAssertTrue(csv.contains(purchase.id.uuidString))
         XCTAssertTrue(csv.hasSuffix("\r\n"))
     }
+
+    func testExpenseQuickRouteRejectsUntrustedParametersAndOtherModes() throws {
+        XCTAssertTrue(NestExpenseQuickRoute.matches(NestExpenseQuickRoute.url))
+        for raw in [
+            "nest-family://demo-expenses/new?amount=50",
+            "nest-family://demo-expenses/new#test",
+            "nest-family://demo-expenses/delete",
+            "nest-family://demo-expenses/new/",
+            "nest-family://demo/all",
+            "https://demo-expenses/new",
+            "nest-family://user@demo-expenses/new"
+        ] {
+            let url = try XCTUnwrap(URL(string: raw))
+            XCTAssertFalse(NestExpenseQuickRoute.matches(url), raw)
+        }
+    }
 }
