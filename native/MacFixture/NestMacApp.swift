@@ -213,7 +213,8 @@ struct MacDashboard: View {
                     }
                 }
                 if page == "calendar" {
-                    DatePicker("Дата", selection: $day, displayedComponents: .date).datePickerStyle(.graphical)
+                    FamilyMonthCalendar(selection: $day, rows: rows, owner: owner)
+                        .frame(maxWidth: 420)
                 }
                 if page == "today" || page == "undated" || page == "calendar" {
                     HStack {
