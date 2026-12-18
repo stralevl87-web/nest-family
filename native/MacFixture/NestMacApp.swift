@@ -170,6 +170,7 @@ struct MacDashboard: View {
                     if visible.isEmpty { Text("Нет записей").foregroundStyle(.secondary) }
                 }
                 if let error { Text(error).foregroundStyle(.red).font(.footnote) }
+                if family.persistenceWarning { Text("Вход не сохранён в Keychain. После перезапуска может потребоваться авторизация.").font(.caption).foregroundStyle(.secondary) }
                 HStack {
                     Text(family.status).font(.caption).foregroundStyle(.secondary)
                     Spacer()
