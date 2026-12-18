@@ -25,6 +25,7 @@ struct FamilyCategoryEditor: View {
                 Section("Категории") {
                     ForEach(Array(names.indices), id: \.self) { index in
                         HStack {
+                            NestFolderGlyph(icon: space.categories.first(where: { $0.id == names[index].id })?.icon ?? "folder", style: .category(names[index].id), size: 32)
                             TextField("Название", text: $names[index].title)
                             Button { names.swapAt(index, index - 1) } label: {
                                 Image(systemName: "chevron.up")
@@ -118,7 +119,12 @@ struct FamilyListMoveEditor: View {
                             let location = NestSpaceLocation(space: space.id, category: category.id)
                             Button { destination = location } label: { option(category.title, selected: destination == location) }.buttonStyle(.plain)
                         }
-                    } label: { Label(space.title, systemImage: space.icon) }
+                    } label: {
+                        HStack(spacing: 8) {
+                            NestFolderGlyph(icon: space.icon, style: .family(space.id), size: 32)
+                            Text(space.title).foregroundStyle(Color.primary)
+                        }
+                    }
                 }
                 if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
                 if working { ProgressView() }
