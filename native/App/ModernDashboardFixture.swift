@@ -16,6 +16,7 @@ struct ModernDashboardFixture: View {
     }
     @State private var syncCadence = NestSyncCadence()
     @State private var syncing = false
+    @State private var online = true
     @State private var familyStatus = ""
     @State private var pending = 0
     @State private var conflict: NestStoredConflict?
@@ -219,7 +220,7 @@ struct ModernDashboardFixture: View {
 
     private var notice: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(syncing ? "Синхронизация…" : pending > 0 ? "Сохранено локально · в очереди: \(pending)" : "Семейная база", systemImage: syncing ? "arrow.triangle.2.circlepath" : pending > 0 ? "internaldrive" : "checkmark.icloud")
+            Label(!online ? "Офлайн · локальная копия" : syncing ? "Синхронизация…" : pending > 0 ? "Сохранено локально · в очереди: \(pending)" : "Семейная база", systemImage: !online ? "wifi.slash" : syncing ? "arrow.triangle.2.circlepath" : pending > 0 ? "internaldrive" : "checkmark.icloud")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if syncing { ProgressView().controlSize(.small).accessibilityLabel("Синхронизация") }
@@ -233,7 +234,7 @@ struct ModernDashboardFixture: View {
 
     private var today: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 12) {
                 dateStrip
                 FamilySpaceStrip { selectedSpace = $0 }
                 if let family, ready, family.dayProfile.isEmpty {
@@ -244,6 +245,8 @@ struct ModernDashboardFixture: View {
                     FamilyAvailabilityPanel(family: family, day: day)
                 }
                 familyFilter
+                summary
+                if ready { dayContent }
                 NavigationLink {
                     backlog
                 } label: {
@@ -252,10 +255,8 @@ struct ModernDashboardFixture: View {
                         Spacer()
                         Text("\(undated.count)").monospacedDigit().foregroundStyle(.secondary)
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                    }.padding(10).background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                    }.font(.subheadline).padding(8)
                 }.buttonStyle(.plain)
-                summary
-                if ready { dayContent }
                 notice
                 if ready {
                     UpcomingAgendaView(entries: NestCalendar.upcoming(rows.map { $0.record.row }, after: day, owner: owner),
@@ -297,23 +298,19 @@ struct ModernDashboardFixture: View {
     }
 
     private var summary: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Выполнено за день").font(.subheadline).foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline) {
-                Text("\(done) из \(tasks.count)")
-                    .font(.system(.largeTitle, design: .rounded, weight: .semibold))
-                    .monospacedDigit()
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "checkmark.circle").foregroundStyle(accent).accessibilityHidden(true)
+                Text("\(done) из \(tasks.count)").font(.headline).monospacedDigit()
+                Text("выполнено").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Image(systemName: "checkmark.circle").font(.title2).foregroundStyle(accent)
-                    .accessibilityHidden(true)
+                Text("Событий: \(events.count)").font(.caption).foregroundStyle(.secondary)
             }
             ProgressView(value: Double(done), total: Double(max(1, tasks.count)))
                 .accessibilityLabel("Выполнение задач")
                 .accessibilityValue("\(done) из \(tasks.count)")
-            Text("Осталось \(tasks.count - done) · Событий \(events.count)")
-                .font(.footnote).foregroundStyle(.secondary)
         }
-        .padding(18)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 22))
     }
@@ -549,7 +546,8 @@ struct ModernDashboardFixture: View {
 
     private func autoSyncTick() async {
         guard let family else { return }
-        let permitted = ready && !busy && !syncing && !family.closed && scenePhase == .active && tab != 5 &&
+        if online != family.networkAvailable { online = family.networkAvailable }
+        let permitted = ready && !busy && !syncing && !family.closed && scenePhase == .active &&
             editing == nil && !creating && listEditing == nil && extrasRecord == nil &&
             deleting == nil && conflict == nil && !showConflict
         if syncCadence.shouldRun(now: Date(), online: family.networkAvailable, pending: pending > 0, permitted: permitted) {
