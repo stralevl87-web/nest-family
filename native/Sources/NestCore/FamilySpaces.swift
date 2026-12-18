@@ -9,7 +9,9 @@ public struct NestSpaceLocation: Codable, Equatable, Hashable, Sendable {
         self.space = space; self.category = category
     }
     public var valid: Bool {
-        NestFamilySpaces.spaces.first(where: { $0.id == space })?.categories.contains(where: { $0.id == category }) == true
+        guard let folder = NestFamilySpaces.spaces.first(where: { $0.id == space }) else { return false }
+        return folder.categories.contains(where: { $0.id == category }) ||
+            UUID(uuidString: category)?.uuidString.lowercased() == category
     }
 }
 
@@ -65,6 +67,13 @@ public enum NestFamilySpaces {
               let fields = try? JSONDecoder().decode(Fields.self, from: record.payload),
               let location = fields.nestSpace, location.valid else { return nil }
         return location
+    }
+
+    public static func move(_ record: NestEditableRecord, to location: NestSpaceLocation?) throws -> NestWriteRequest {
+        guard record.row.data.type == "list", record.row.data.deleted != true,
+              location?.valid ?? true else { throw NestCloudError.invalidResponse }
+        return try NestWriteRequest(id: record.row.id, base: record.baseRevision,
+            payload: NestRawJSON.replacing(record.payload, fields: ["nestSpace": try JSONEncoder().encode(location)]))
     }
 
     /// Entries follow their parent. Deleted parents never expose orphaned
