@@ -148,8 +148,10 @@ final class ExpenseDemoModel: ObservableObject {
     }
     func setLabOnline(_ value: Bool) async {
         guard !busy, let lab else { return }
+        busy = true
         online = value
         await lab.setOnline(value)
+        busy = false
         if value { await syncLabNow() }
         else { syncNotice = "Без сети. Можно продолжать вносить расходы." }
     }
@@ -162,7 +164,7 @@ final class ExpenseDemoModel: ObservableObject {
     func peerEdit(_ id: UUID) async {
         guard !busy, let lab else { return }
         busy = true; defer { busy = false }
-        do { try await lab.peerEdit(id: id); syncNotice = "Другое устройство увеличило выбранный расход на 1 BYN (в исходной валюте). Выполните обмен." }
+        do { try await lab.peerEdit(id: id); syncNotice = "Другое устройство увеличило выбранный расход на 1 единицу исходной валюты. Выполните обмен." }
         catch { syncNotice = "Изменение невозможно: операция отсутствует на сервере или защищена." }
     }
     func dropLabReply() async {
@@ -948,4 +950,109 @@ struct ExpenseDemoScreen: View {
             .background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 18))
     }
 }
+
+@MainActor
+private struct ExpenseSyncLabPanel: View {
+    @ObservedObject var model: ExpenseDemoModel
+    @State private var peerTarget: UUID?
+    @State private var review = false
+    @State private var choiceLocal = false
+    @State private var reviewed: NestExpenseCloudSnapshot?
+    @State private var reviewedLocal: NestExpenseLedger?
+    private var editable: [NestExpense] {
+        (model.journal?.base?.ledger.active ?? []).filter { row in
+            row.minor > 0 && row.recurringKey == nil && row.refundOf == nil &&
+                !(model.journal?.base?.ledger.expenses.contains { $0.refundOf == row.id } ?? false)
+        }
+    }
+    private var status: String {
+        guard let journal = model.journal else { return "Загрузка" }
+        if journal.conflict != nil { return "Конфликт версий" }
+        if journal.pending != nil { return "Ожидается подтверждение записи" }
+        if !model.online || journal.dirty { return "Сохранено локально" }
+        return journal.base == nil ? "Первый обмен не выполнен" : "Синхронизировано (тест)"
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(status, systemImage: model.journal?.conflict != nil ? "exclamationmark.triangle" : "arrow.triangle.2.circlepath")
+                .font(.headline)
+            Text("Данные вымышленные. Здесь имитируются два устройства и сервер внутри одного приложения. Реального подключения к Supabase нет.").font(.caption).foregroundStyle(.secondary)
+            if let journal = model.journal {
+                Text("Версия облачной копии: \(journal.base?.revision ?? 0) · Локальных операций: \(journal.local.active.count)")
+                    .font(.caption.monospacedDigit())
+                Toggle("Связь с тестовым облаком", isOn: Binding(get: { model.online }, set: { value in
+                    Task { await model.setLabOnline(value) }
+                })).disabled(model.busy)
+                Button("Синхронизировать", systemImage: "arrow.clockwise") {
+                    Task { await model.syncLabNow() }
+                }.buttonStyle(.borderedProminent).disabled(model.busy || !model.online || journal.conflict != nil)
+                if !model.syncNotice.isEmpty { Text(model.syncNotice).font(.caption) }
+                if let remote = journal.conflict {
+                    Divider()
+                    Text("Сравнение версий").font(.headline)
+                    Text("Локальная: \(journal.local.active.count) операций. Серверная: \(remote.ledger.active.count) операций, версия \(remote.revision).")
+                        .font(.subheadline)
+                    let ids = Set(journal.local.expenses.map(\.id)).union(remote.ledger.expenses.map(\.id))
+                    let localRows = Dictionary(uniqueKeysWithValues: journal.local.expenses.map { ($0.id, $0) })
+                    let remoteRows = Dictionary(uniqueKeysWithValues: remote.ledger.expenses.map { ($0.id, $0) })
+                    let differing = ids.sorted { $0.uuidString < $1.uuidString }.filter {
+                        localRows[$0] != remoteRows[$0] || journal.local.deleted.contains($0) != remote.ledger.deleted.contains($0)
+                    }
+                    ForEach(differing, id: \.self) { id in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text((localRows[id]?.note ?? remoteRows[id]?.note ?? "").isEmpty ? "Операция" : (localRows[id]?.note ?? remoteRows[id]?.note ?? "")).font(.subheadline.bold())
+                            Text("Локально: " + describe(localRows[id], deleted: journal.local.deleted.contains(id)))
+                            Text("На сервере: " + describe(remoteRows[id], deleted: remote.ledger.deleted.contains(id)))
+                        }.font(.caption)
+                    }
+                    DisclosureGroup("Полные данные обеих версий") {
+                        Text("Локальная версия").font(.caption.bold())
+                        Text(json(journal.local)).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
+                        Text("Серверная версия").font(.caption.bold())
+                        Text(json(remote.ledger)).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
+                    }
+                    Text("Выбор относится ко всей тестовой базе, включая категории и бюджет. Другая версия будет сохранена в отдельном файле восстановления.").font(.caption).foregroundStyle(.secondary)
+                    Button("Оставить локальную версию") { prepare(remote, journal.local, true) }.disabled(model.busy)
+                    Button("Принять серверную версию") { prepare(remote, journal.local, false) }.disabled(model.busy)
+                } else {
+                    DisclosureGroup("Имитация другого устройства и сбоя") {
+                        Button("Добавить расход на другом устройстве (7,77 BYN)") { Task { await model.peerAdd() } }.disabled(model.busy)
+                        Picker("Расход для изменения", selection: $peerTarget) {
+                            Text("Выберите расход").tag(Optional<UUID>.none)
+                            ForEach(editable) { row in
+                                Text((row.note.isEmpty ? model.categoryName(row.category) : row.note) + " · " + ExpenseDemoCategories.money(row.minor, row.currency))
+                                    .tag(Optional(row.id))
+                            }
+                        }.pickerStyle(.menu).disabled(model.busy)
+                        Button("Изменить выбранный расход на другом устройстве") {
+                            if let peerTarget { Task { await model.peerEdit(peerTarget) } }
+                        }.disabled(model.busy || !editable.contains { $0.id == peerTarget })
+                        Button("Потерять ответ следующей отправки") { Task { await model.dropLabReply() } }.disabled(model.busy)
+                    }
+                }
+            }
+        }
+        .padding(14).background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+        .alert("Подтвердить выбор всей версии?", isPresented: $review) {
+            Button("Подтвердить") {
+                guard let remote = reviewed, let local = reviewedLocal else { return }
+                Task { await model.resolveLab(reviewed: remote, local: local, keepLocal: choiceLocal) }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: { Text("Обе исходные версии будут сохранены в резервной копии. Это только тестовая база.") }
+    }
+    private func prepare(_ remote: NestExpenseCloudSnapshot, _ local: NestExpenseLedger, _ keepLocal: Bool) {
+        reviewed = remote; reviewedLocal = local; choiceLocal = keepLocal; review = true
+    }
+    private func describe(_ row: NestExpense?, deleted: Bool) -> String {
+        guard let row else { return "Нет записи" }
+        return row.day + " · " + ExpenseDemoCategories.money(row.minor, row.currency) + " · " + row.category + " · " + row.owner + (deleted ? " · в корзине" : "")
+    }
+    private func json(_ ledger: NestExpenseLedger) -> String {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(ledger) else { return "Не удалось показать данные" }
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
 #endif
