@@ -12,16 +12,14 @@ create table public.nest_availability_v1 (
 alter table public.nest_availability_v1 enable row level security;
 revoke all on public.nest_availability_v1 from public, anon, authenticated;
 
--- No direct client access: even a family member receives only the redacted projection.
+-- No direct client access: authenticated family members receive the same schedule.
 create function public.nest_availability_read_v1(p_family uuid)
 returns jsonb language plpgsql security definer set search_path='' as $fn$
 declare actor uuid := auth.uid(); result jsonb;
 begin
  if actor is null or not exists(select 1 from public.nest_members m where m.user_id=actor and m.family_id=p_family)
  then raise exception 'Not a family member' using errcode='42501'; end if;
- select coalesce(jsonb_agg(jsonb_build_object('revision',a.rev,'block',
-   case when a.owner_id=actor or a.block->>'visibility'='full' then a.block
-        else jsonb_set(a.block,'{title}',to_jsonb('Занят / занята'::text)) end)
+ select coalesce(jsonb_agg(jsonb_build_object('revision',a.rev,'block',a.block)
    order by a.block->>'firstDay', a.id),'[]'::jsonb) into result
  from public.nest_availability_v1 a where a.family_id=p_family and not a.deleted;
  return result;
@@ -40,7 +38,6 @@ begin
   if jsonb_typeof(p_block) is distinct from 'object'
     or jsonb_typeof(p_block->'title') is distinct from 'string'
     or length(btrim(p_block->>'title')) not between 1 and 180
-    or coalesce(p_block->>'visibility','') not in ('full','busy')
     or jsonb_typeof(p_block->'weekdays') is distinct from 'array'
     or jsonb_typeof(p_block->'excludedDays') is distinct from 'array'
     or jsonb_typeof(p_block->'startMinute') is distinct from 'number'
@@ -72,7 +69,7 @@ begin
   normalized:=jsonb_build_object('id',p_id,'ownerID',actor,'title',btrim(p_block->>'title'),
     'firstDay',to_char(first_day,'YYYY-MM-DD'),'startMinute',start_min,'endMinute',end_min,
     'weekdays',to_jsonb(weekdays),'repeatUntil',case when until_day is null then null else to_char(until_day,'YYYY-MM-DD') end,
-    'excludedDays',to_jsonb(exceptions),'visibility',p_block->>'visibility');
+    'excludedDays',to_jsonb(exceptions));
  end if;
  select * into existing from public.nest_availability_v1 where family_id=p_family and id=p_id for update;
  if not found then
