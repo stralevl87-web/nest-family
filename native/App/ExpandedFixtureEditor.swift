@@ -13,6 +13,7 @@ struct ExpandedFixtureEditor: View {
     @State private var draftID = UUID()
     @State private var draftLoaded = false
     @State private var staleDraft: NestEditorDraft?
+    @State private var draftReadFailed = false
     private let draftStore: NestDraftStore?
     private let initial: NestTaskFields
     private let initialType: String
@@ -41,7 +42,7 @@ struct ExpandedFixtureEditor: View {
     }
 
     private var changed: Bool { fields != initial || type != initialType }
-    private var valid: Bool { !loadFailed && staleDraft == nil && (try? fields.validate(type: type)) != nil }
+    private var valid: Bool { !loadFailed && !draftReadFailed && draftLoaded && staleDraft == nil && (try? fields.validate(type: type)) != nil }
     private var draftKey: String { record.map { "edit-" + $0.id } ?? "new-task-event" }
     private var dateBinding: Binding<Date> {
         Binding(get: { NestCalendar.date(fields.date) ?? Date() },
@@ -144,6 +145,10 @@ struct ExpandedFixtureEditor: View {
                             saving = true
                             defer { saving = false }
                             do {
+                                if let draftStore {
+                                    try draftStore.save(NestEditorDraft(id: draftID, type: type, fields: fields,
+                                        sourceID: record?.id, sourceRevision: record?.record.baseRevision, sourceNonce: record?.localNonce), key: draftKey)
+                                }
                                 try await save(type, fields, draftID)
                                 try? draftStore?.clear(key: draftKey)
                                 dismiss()
@@ -165,7 +170,10 @@ struct ExpandedFixtureEditor: View {
             }
             .alert("Закрыть без сохранения?", isPresented: $discard) {
                 Button("Не сохранять", role: .destructive) {
-                    do { try draftStore?.clear(key: draftKey); dismiss() }
+                    do {
+                        if staleDraft == nil && !draftReadFailed { try draftStore?.clear(key: draftKey) }
+                        dismiss()
+                    }
                     catch { warning = "Не удалось удалить черновик." }
                 }
                 Button("Продолжить редактирование", role: .cancel) {}
@@ -183,12 +191,13 @@ struct ExpandedFixtureEditor: View {
             draftID = saved.id
             fields = saved.fields; type = saved.type
         } catch {
-            warning = "Не удалось прочитать локальный черновик."
+            draftReadFailed = true
+            warning = "Локальный черновик не прочитан. Он не будет перезаписан."
         }
     }
 
     private func persistDraft() {
-        guard draftLoaded, !saving, staleDraft == nil, !loadFailed, let draftStore else { return }
+        guard draftLoaded, !saving, staleDraft == nil, !draftReadFailed, !loadFailed, let draftStore else { return }
         do {
             if !changed {
                 try draftStore.clear(key: draftKey)
