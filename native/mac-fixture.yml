@@ -18,6 +18,7 @@ targets:
     sources:
       - MacFixture
       - Brand/macOS.xcassets
+      - App/SessionVault.swift
       - App/FamilyBetaGate.swift
       - App/ExpensePlatform.swift
       - App/NestTheme.swift
