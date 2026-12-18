@@ -19,6 +19,9 @@ struct FixtureListsView: View {
     var attachmentFamily: FamilyBetaSession? = nil
     var moveList: ((NestVisibleRecord, NestSpaceLocation?) async throws -> Void)? = nil
     var inputScope = "unfiled"
+    var categoryStyleID = "folder"
+    var categoryIcon = "folder"
+    private var folderStyle: NestFolderStyle { .category(categoryStyleID) }
     @State private var draftID = UUID()
     @State private var inputLoaded = false
     @State private var loadedInputKey: String?
@@ -56,8 +59,17 @@ struct FixtureListsView: View {
             if let selected {
                 Section {
                     Button { parent = nil } label: { Label("Все списки", systemImage: "chevron.left") }
-                    Text(selected.record.row.data.title).font(.title2.bold())
-                    Text("\(entries.filter { completed($0) }.count) из \(entries.count) выполнено").font(.caption)
+                    HStack(spacing: 12) {
+                        NestFolderGlyph(icon: "checklist", style: folderStyle, size: 44)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(selected.record.row.data.title).font(.headline)
+                            Text("\(entries.filter { completed($0) }.count) из \(entries.count) выполнено")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    ProgressView(value: Double(entries.filter { completed($0) }.count), total: Double(max(1, entries.count)))
+                        .tint(folderStyle.ink)
                     Button("Переименовать") { editing = selected }.disabled(blocked(selected))
                     if moveList != nil && attachmentFamily != nil {
                         Button { moving = selected } label: { Label("Переместить список", systemImage: "folder") }.disabled(blocked(selected))
@@ -71,7 +83,9 @@ struct FixtureListsView: View {
                                 let done = !completed(entry)
                                 Task { await run { try await update(entry, nil, done) } }
                             } label: {
-                                Image(systemName: completed(entry) ? "checkmark.circle.fill" : "circle").font(.title2).frame(minWidth: 44, minHeight: 44)
+                                Image(systemName: completed(entry) ? "checkmark.circle.fill" : "circle").font(.title2)
+                                    .foregroundStyle(completed(entry) ? folderStyle.ink : Color.secondary)
+                                    .frame(minWidth: 44, minHeight: 44)
                             }.buttonStyle(.borderless).disabled(blocked(entry))
                                 .accessibilityLabel("Изменить выполнение: " + entry.record.row.data.title)
                             Button { editing = entry } label: {
@@ -122,12 +136,23 @@ struct FixtureListsView: View {
                 }.listRowBackground(NestTheme.surface)
             } else {
                 Section(restTimer == nil ? "Семейные списки" : "Свои списки занятий") {
+                    if lists.isEmpty {
+                        HStack(spacing: 12) {
+                            NestFolderGlyph(icon: categoryIcon, style: folderStyle, size: 40)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Пока нет списков").font(.subheadline.weight(.medium))
+                                Text("Добавьте первый список ниже.").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                     ForEach(lists) { list in
                         Button { parent = list.id } label: {
                             HStack {
-                                Label(list.record.row.data.title, systemImage: "list.bullet.rectangle")
-                                Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                                NestFolderGlyph(icon: "list.bullet.rectangle", style: folderStyle, size: 36)
+                                Text(list.record.row.data.title).font(.subheadline.weight(.medium))
+                                    .foregroundStyle(Color.primary)
+                                Spacer(minLength: 4)
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
