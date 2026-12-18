@@ -209,4 +209,28 @@ final class ExpenseSyncTests: XCTestCase {
         } catch NestExpenseSyncError.concurrentEdit {}
         catch { XCTFail("Unexpected error: \(error)") }
     }
+
+    func testFirstExchangeWithoutCommonBasePreservesBothVersionsAndAllowsReviewedUnion() async throws {
+        let path = root(); defer { try? FileManager.default.removeItem(at: path) }
+        let family = NestExpenseSyncLab.family, account = NestExpenseSyncLab.account
+        let server = try NestExpenseSyncLab(root: path.appendingPathComponent("server"))
+        let client = try NestExpenseSyncStore(root: path.appendingPathComponent("client"), family: family, account: account)
+        let local = try await ledger([row(minor: 10000)], root: path)
+        try await client.replaceLocal(expected: .init(), with: local)
+        try await server.peerAdd(day: "2026-12-18")
+        try await client.sync(using: server)
+        let conflict = await client.snapshot()
+        XCTAssertNil(conflict.base)
+        let remote = try XCTUnwrap(conflict.conflict)
+        XCTAssertEqual(conflict.local.active.map(\.minor), [10000])
+        XCTAssertEqual(remote.ledger.active.map(\.minor), [777])
+        let merged = try NestExpenseLedger.merge(base: .init(), local: conflict.local, remote: remote.ledger)
+        XCTAssertEqual(merged.active.map(\.minor).sorted(), [777,10000])
+        try await client.resolve(reviewed: remote, reviewedLocal: conflict.local, chosen: merged)
+        try await client.sync(using: server)
+        let final = await client.snapshot()
+        XCTAssertNil(final.conflict)
+        XCTAssertFalse(final.dirty)
+        XCTAssertEqual(final.local.active.map(\.minor).sorted(), [777,10000])
+    }
 }
