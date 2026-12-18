@@ -71,7 +71,7 @@ struct ModernDashboardFixture: View {
                     .toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
             }.tabItem { Label("Списки", systemImage: "list.bullet") }.tag(4)
             if family == nil {
-                NavigationStack { ExpenseDemoScreen(quickAddRequest: $quickExpenseRequest) }
+                NavigationStack { ExpenseDemoScreen(quickAddRequest: $quickExpenseRequest, quickEntryActive: tab == 5) }
                     .tabItem { Label("Расходы", systemImage: "wallet.bifold") }.tag(5)
             }
             NavigationStack {
