@@ -134,7 +134,9 @@ struct ExpandedFixtureEditor: View {
             }
             .scrollContentBackground(.hidden).background(NestTheme.background)
             .navigationTitle(record == nil ? "Добавить" : "Редактирование")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Закрыть") { if changed { discard = true } else { dismiss() } }.disabled(saving)
@@ -179,6 +181,9 @@ struct ExpandedFixtureEditor: View {
                 Button("Продолжить редактирование", role: .cancel) {}
             }
         }.environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(changed || saving)
+        #if os(macOS)
+        .frame(minWidth: 500, minHeight: 550)
+        #endif
     }
 
     private func loadDraft() {
@@ -210,7 +215,11 @@ struct ExpandedFixtureEditor: View {
     }
 
     private func timeField(_ label: String, value: Binding<String>) -> some View {
+        #if os(iOS)
         TextField(label, text: value).keyboardType(.numbersAndPunctuation).autocorrectionDisabled()
+        #else
+        TextField(label, text: value)
+        #endif
     }
 }
 #endif
