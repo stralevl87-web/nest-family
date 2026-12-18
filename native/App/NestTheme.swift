@@ -96,6 +96,55 @@ struct NestFolderStyle {
     }
 }
 
+/// Distinct, recognizable family pictograms. The baby is a vector drawing
+/// so it is available on every supported iOS/macOS version.
+struct NestFamilyGlyph: View {
+    let member: String
+    var size: CGFloat = 38
+    private var style: NestFolderStyle { .family(member) }
+
+    var body: some View {
+        Group {
+            if member == "e" {
+                Canvas { context, bounds in
+                    let unit = min(bounds.width, bounds.height) / 32
+                    var ctx = context
+                    ctx.translateBy(x: (bounds.width - 32 * unit) / 2, y: (bounds.height - 32 * unit) / 2)
+                    ctx.scaleBy(x: unit, y: unit)
+                    let stroke = StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)
+                    let head = Path(ellipseIn: CGRect(x: 6, y: 7, width: 20, height: 21))
+                    ctx.stroke(head, with: .color(style.ink), style: stroke)
+                    for x in [CGFloat(3.5), CGFloat(25)] {
+                        ctx.stroke(Path(ellipseIn: CGRect(x: x, y: 14, width: 3.5, height: 5.5)), with: .color(style.ink), style: stroke)
+                    }
+                    for x in [CGFloat(11), CGFloat(19)] {
+                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: 15, width: 2.2, height: 2.5)), with: .color(style.ink))
+                    }
+                    var curl = Path()
+                    curl.move(to: CGPoint(x: 15, y: 8))
+                    curl.addQuadCurve(to: CGPoint(x: 17, y: 2), control: CGPoint(x: 9, y: 2))
+                    curl.addQuadCurve(to: CGPoint(x: 20, y: 6), control: CGPoint(x: 22, y: 2))
+                    ctx.stroke(curl, with: .color(style.ink), style: stroke)
+                    var smile = Path()
+                    smile.move(to: CGPoint(x: 12, y: 21))
+                    smile.addQuadCurve(to: CGPoint(x: 20, y: 21), control: CGPoint(x: 16, y: 25))
+                    ctx.stroke(smile, with: .color(style.ink), style: stroke)
+                }
+                .frame(width: size * 0.69, height: size * 0.69)
+            } else {
+                Image(systemName: member == "v" ? "camera.macro" :
+                      member == "d" ? "heart.fill" :
+                      member == "g" ? "house.fill" : "person.fill")
+                    .font(.system(size: size * 0.5, weight: .semibold))
+                    .foregroundStyle(style.ink)
+            }
+        }
+        .frame(width: size, height: size)
+        .background(style.wash, in: RoundedRectangle(cornerRadius: size * 0.29))
+        .accessibilityHidden(true)
+    }
+}
+
 struct NestFolderGlyph: View {
     let icon: String
     let style: NestFolderStyle
