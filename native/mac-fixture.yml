@@ -15,7 +15,15 @@ targets:
   NESTMacFixture:
     type: application
     platform: macOS
-    sources: [MacFixture, Brand/macOS.xcassets]
+    sources:
+      - MacFixture
+      - Brand/macOS.xcassets
+      - App/ExpensePlatform.swift
+      - App/NestTheme.swift
+      - App/ExpenseDemoScreen.swift
+      - App/ExpenseDemoEditors.swift
+      - App/ExpenseDemoCorrections.swift
+      - App/ExpenseMonthGrid.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.stralevl87.nest.macfixture
@@ -23,5 +31,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: NEST Demo
         ENABLE_APP_SANDBOX: YES
+        ENABLE_USER_SELECTED_FILES: readwrite
+        CODE_SIGN_ENTITLEMENTS: MacFixture/NestMac.entitlements
+        INFOPLIST_KEY_CFBundleDevelopmentRegion: ru
     dependencies:
       - package: NestCore
