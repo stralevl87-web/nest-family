@@ -7,7 +7,6 @@ import WidgetKit
 /// DEBUG shared workspace, isolated from all real accounts.
 @MainActor
 struct ModernDashboardFixture: View {
-    @ObservedObject private var companion = DemoPhoneCompanion.shared
     let family: FamilyBetaSession?
     let exit: (() -> Void)?
     @Binding private var quickExpenseRequest: UUID?
@@ -88,7 +87,6 @@ struct ModernDashboardFixture: View {
         .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
         .task {
             await load()
-            if family == nil { DemoPhoneCompanion.shared.activate() }
             guard family != nil else { return }
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
@@ -96,9 +94,6 @@ struct ModernDashboardFixture: View {
                     await familyAction(sync: true)
                 }
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: DemoPhoneCompanion.changed)) { _ in
-            if family == nil { Task { await load() } }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await load() } }
@@ -521,7 +516,7 @@ struct ModernDashboardFixture: View {
             updateFamilyState(family)
             return result
         }
-        return try await SharedDemoWorkspace.access { try await operation($0) }
+        throw NestCloudError.invalidResponse
     }
 
     private func updateFamilyState(_ family: FamilyBetaSession) {
@@ -605,11 +600,7 @@ struct ModernDashboardFixture: View {
                 rows = try await family.access { try await $0.restore() }
                 updateFamilyState(family)
             } else {
-                rows = try await SharedDemoWorkspace.access(prepare: true) { active in
-                    let restored = try await active.restore()
-                    if restored.isEmpty { return try await active.acceptRead(Self.seed()) }
-                    return restored
-                }
+                throw NestCloudError.invalidResponse
             }
             ready = true
             error = nil
