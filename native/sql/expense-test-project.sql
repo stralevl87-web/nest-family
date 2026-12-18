@@ -146,7 +146,8 @@ $;
 CREATE FUNCTION public.nest_expense_test_validate_v1(j jsonb)
 RETURNS void LANGUAGE plpgsql SET search_path TO ''
 AS $
-DECLARE x jsonb; a jsonb; b jsonb; k text; n numeric; v text; ids uuid[]; refs uuid[];
+#variable_conflict use_column
+DECLARE x jsonb; n numeric; v text; ids uuid[]; refs uuid[];
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_catalog.jsonb_object_keys(j) AS t(key)
                WHERE key NOT IN ('version','expenses','rules','skipped','deleted','budgets','coverageStart','favoriteIDs','categoryOverrides'))
@@ -337,6 +338,9 @@ COMMIT;
                GROUP BY (v->>'id')::uuid HAVING count(*)>1)
     THEN RAISE EXCEPTION 'Duplicate rule' USING ERRCODE='22023'; END IF;
     -- Validate references without rewriting IDs or amounts.
+    IF EXISTS (SELECT 1 FROM pg_catalog.jsonb_array_elements_text(j->'deleted') t(v) GROUP BY v::uuid HAVING count(*)>1)
+       OR EXISTS (SELECT 1 FROM pg_catalog.jsonb_array_elements_text(j->'skipped') t(v) GROUP BY v HAVING count(*)>1)
+    THEN RAISE EXCEPTION 'Duplicate state reference' USING ERRCODE='22023'; END IF;
     SELECT COALESCE(array_agg((v->>'id')::uuid),ARRAY[]::uuid[]) INTO ids FROM pg_catalog.jsonb_array_elements(j->'expenses') t(v);
     SELECT COALESCE(array_agg((v->>'id')::uuid),ARRAY[]::uuid[]) INTO refs FROM pg_catalog.jsonb_array_elements(j->'rules') t(v);
     FOR v IN SELECT value FROM pg_catalog.jsonb_array_elements_text(j->'deleted') LOOP
