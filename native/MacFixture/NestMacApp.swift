@@ -5,7 +5,7 @@ import NestCore
 struct NestMacApp: App {
     var body: some Scene {
         Window("NEST", id: "main") {
-            #if DEBUG
+            #if DEBUG || NEST_FAMILY
             FamilyBetaGate(exit: {})
             #else
             Text("Требуется рабочая сборка NEST")
@@ -15,7 +15,7 @@ struct NestMacApp: App {
     }
 }
 
-#if DEBUG
+#if DEBUG || NEST_FAMILY
 @MainActor
 struct MacDashboard: View {
     @ObservedObject var family: FamilyBetaSession
@@ -61,13 +61,13 @@ struct MacDashboard: View {
                 Label("Без срока", systemImage: "tray").tag("undated")
                 Label("Поиск", systemImage: "magnifyingglass").tag("search")
                 Label("Корзина", systemImage: "trash").tag("trash")
-                #if DEBUG
+                #if DEBUG || NEST_FAMILY
                 Label("Расходы", systemImage: "wallet.bifold").tag("expenses")
                 #endif
             }.navigationTitle("NEST")
                 .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
         } detail: {
-            #if DEBUG
+            #if DEBUG || NEST_FAMILY
             if page == "expenses" {
                 NavigationStack {
                     if let model = family.expenseModel { ExpenseDemoScreen(model: model) }
