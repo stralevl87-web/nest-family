@@ -12,6 +12,7 @@ import WidgetKit
 final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     let identity: NestAccountIdentity
     let workspace: NestLocalWorkspace
+    let restTimer: RestTimerController
     @Published private(set) var dayProfile: String = ""
     private var profileKey: String { "nest.day.profile." + identity.projectHost + "." + identity.userID.uuidString.lowercased() }
     var personalFilter: String { ["a","d"].contains(dayProfile) ? dayProfile + "+g" : "all" }
@@ -36,6 +37,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     private init(identity: NestAccountIdentity, workspace: NestLocalWorkspace, cloud: NestCloud,
                  transport: NestPreparedCloudTransport, session: NestStoredSession) {
         self.identity = identity; self.workspace = workspace; self.cloud = cloud
+        self.restTimer = RestTimerController(identity: identity)
         self.transport = transport; self.session = session
         let saved = UserDefaults.standard.string(forKey: profileKey) ?? ""
         dayProfile = ["a","d"].contains(saved) ? saved : ""
@@ -222,6 +224,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     }
 
     func close() async {
+        restTimer.close()
         closed = true
         Self.forgetSession()
         await expenseModel?.closeConnection()
