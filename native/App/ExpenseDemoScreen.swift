@@ -84,7 +84,7 @@ final class ExpenseDemoModel: ObservableObject {
             if let scope = connectedScope {
                 if journalStore == nil {
                     let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-                        .appendingPathComponent("NestExpenseConnectedV1", isDirectory: true)
+                        .appendingPathComponent("NestExpenseWorkspaceV2", isDirectory: true)
                         .appendingPathComponent(scope.projectHost, isDirectory: true)
                     journalStore = try NestExpenseSyncStore(root: dir, family: scope.family, account: scope.account)
                 }
