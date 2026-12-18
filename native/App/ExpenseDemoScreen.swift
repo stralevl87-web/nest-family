@@ -19,7 +19,19 @@ final class ExpenseDemoModel: ObservableObject {
     static let shared = ExpenseDemoModel()
     static let syncLab = ExpenseDemoModel(isLab: true)
     let isLab: Bool
-    init(isLab: Bool = false) { self.isLab = isLab }
+    private let connection: NestExpenseTestConnection?
+    var isConnected: Bool { connection != nil }
+    var usesJournal: Bool { isLab || isConnected }
+    @Published private(set) var sessionEnded = false
+    @Published var automaticExchange = false
+    init(isLab: Bool = false, connection: NestExpenseTestConnection? = nil) {
+        self.isLab = isLab; self.connection = connection
+    }
+    func closeConnection() async {
+        sessionEnded = true; automaticExchange = false
+        await connection?.close()
+        ledger = .init(); journal = nil; ready = false
+    }
     @Published private(set) var journal: NestExpenseSyncJournal?
     @Published private(set) var online = true
     @Published private(set) var syncNotice = ""
@@ -58,9 +70,20 @@ final class ExpenseDemoModel: ObservableObject {
             .map { ($0, categoryName($0), categoryIcon($0)) }
     }
     func load() async {
-        guard !busy else { return }
+        guard !busy, !sessionEnded else { return }
         busy = true; defer { busy = false }
         do {
+            if let connection {
+                if journalStore == nil {
+                    let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                        .appendingPathComponent("NestExpenseConnectedV1", isDirectory: true)
+                        .appendingPathComponent(connection.projectHost, isDirectory: true)
+                    journalStore = try NestExpenseSyncStore(root: dir, family: connection.family, account: connection.account)
+                }
+                await reloadJournal()
+                ready = true; error = nil
+                return
+            }
             if isLab {
                 if journalStore == nil || lab == nil {
                     let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -89,8 +112,8 @@ final class ExpenseDemoModel: ObservableObject {
         guard ready, !busy else { return false }
         busy = true; defer { busy = false }
         do {
-            if isLab {
-                guard let journalStore else { return false }
+            if usesJournal {
+                guard !sessionEnded, let journalStore else { return false }
                 let before = await journalStore.snapshot()
                 guard before.conflict == nil else {
                     error = "Сначала разрешите конфликт версий."; return false
@@ -140,16 +163,29 @@ final class ExpenseDemoModel: ObservableObject {
         await reloadJournal()
     }
     func syncLabNow() async {
-        guard isLab, ready, !busy, let journalStore, let lab else { return }
+        guard usesJournal, ready, !busy, !sessionEnded, let journalStore else { return }
+        let transport: any NestExpenseCloudTransport
+        if let connection { transport = connection }
+        else if let lab { transport = lab }
+        else { return }
         busy = true; defer { busy = false }
         do {
-            try await journalStore.sync(using: lab)
+            try await journalStore.sync(using: transport)
             await reloadJournal()
             do { try await catchUpLab() }
             catch { self.error = "Обмен выполнен. Автоучёт требует проверки." }
             if journal?.conflict != nil { syncNotice = "Конфликт. Обе версии сохранены." }
             else if journal?.dirty == true { syncNotice = "Есть изменения для следующей отправки." }
-            else { syncNotice = "Синхронизировано с имитацией облака." }
+            else { syncNotice = isLab ? "Синхронизировано с имитацией облака." : "Облачная копия подтверждена." }
+        } catch NestCloudError.sessionRejected {
+            await closeConnection()
+            syncNotice = "Сеанс завершён. Войдите снова; локальная очередь сохранена."
+        } catch NestCloudError.unauthorized {
+            await closeConnection()
+            syncNotice = "Доступ изменён. Войдите снова."
+        } catch NestExpenseRPCError.unauthorized {
+            await closeConnection()
+            syncNotice = "Доступ изменён. Войдите снова."
         } catch {
             await reloadJournal()
             if let network = error as? URLError {
@@ -323,9 +359,12 @@ struct ExpenseDemoScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(model.isLab ? "Лаборатория · имитация облака на этом устройстве" : NestExpensePlatform.demoLabel).font(.caption).foregroundStyle(.secondary)
-                if model.isLab { ExpenseSyncLabPanel(model: model) }
+                Text(model.isConnected ? "Облачные расходы · отдельный подключённый проект" : model.isLab ? "Лаборатория · имитация облака на этом устройстве" : NestExpensePlatform.demoLabel).font(.caption).foregroundStyle(.secondary)
+                if model.usesJournal { ExpenseSyncLabPanel(model: model) }
                 else {
+                    NavigationLink { ExpenseConnectedGate() } label: {
+                        Label("Облачные расходы", systemImage: "icloud")
+                    }.buttonStyle(.borderedProminent)
                     NavigationLink { ExpenseDemoScreen(model: ExpenseDemoModel.syncLab) } label: {
                         Label("Проверка синхронизации", systemImage: "arrow.triangle.2.circlepath")
                     }.buttonStyle(.bordered)
@@ -381,6 +420,19 @@ struct ExpenseDemoScreen: View {
             }
         }
         .task { await model.load(); consumeQuickAdd() }
+        .task(id: model.automaticExchange) {
+            guard model.isConnected, model.automaticExchange else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
+                guard !Task.isCancelled else { return }
+                if phase == .active, !showAdd, edit == nil, refund == nil, occurrence == nil, pausing == nil,
+                   !showCoverage, !showRule, editingRule == nil, !showCategories, !showBudget,
+                   !showingExport, !showingImport, !confirmRestore, deleting == nil, ending == nil,
+                   model.journal?.conflict == nil {
+                    await model.syncLabNow()
+                }
+            }
+        }
         .onChange(of: quickAddRequest) { _, _ in consumeQuickAdd() }
         .onChange(of: quickEntryActive) { _, active in if active { consumeQuickAdd() } }
         .onChange(of: model.ready) { _, _ in consumeQuickAdd() }
@@ -984,22 +1036,27 @@ private struct ExpenseSyncLabPanel: View {
         if journal.conflict != nil { return "Конфликт версий" }
         if journal.pending != nil { return "Ожидается подтверждение записи" }
         if !model.online || journal.dirty { return "Сохранено локально" }
-        return journal.base == nil ? "Первый обмен не выполнен" : "Синхронизировано (тест)"
+        return journal.base == nil ? "Первый обмен не выполнен" : model.isLab ? "Синхронизировано (тест)" : "Синхронизировано"
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(status, systemImage: model.journal?.conflict != nil ? "exclamationmark.triangle" : "arrow.triangle.2.circlepath")
                 .font(.headline)
-            Text("Данные вымышленные. Здесь имитируются два устройства и сервер внутри одного приложения. Реального подключения к Supabase нет.").font(.caption).foregroundStyle(.secondary)
+            Text(model.isLab ? "Данные вымышленные. Здесь имитируются два устройства и сервер внутри одного приложения. Реального подключения к Supabase нет." : "Подключённая бета. Используйте отдельный проект расходов; данные обычного NEST не импортируются.").font(.caption).foregroundStyle(.secondary)
             if let journal = model.journal {
                 Text("Версия облачной копии: \(journal.base.map { String($0.revision) } ?? "не получена") · Локальных операций: \(journal.local.active.count)")
                     .font(.caption.monospacedDigit())
-                if journal.base == nil && journal.conflict == nil {
+                if model.isLab && journal.base == nil && journal.conflict == nil {
                     Text("Перед имитацией другого устройства сначала нажмите «Синхронизировать» и дождитесь подтверждения исходной версии.").font(.caption).foregroundStyle(.orange)
                 }
-                Toggle("Связь с тестовым облаком", isOn: Binding(get: { model.online }, set: { value in
-                    Task { await model.setLabOnline(value) }
-                })).disabled(model.busy)
+                if model.isLab {
+                    Toggle("Связь с тестовым облаком", isOn: Binding(get: { model.online }, set: { value in
+                        Task { await model.setLabOnline(value) }
+                    })).disabled(model.busy)
+                } else {
+                    Toggle("Автообмен при открытом приложении", isOn: $model.automaticExchange)
+                        .disabled(model.busy || journal.base == nil || journal.conflict != nil)
+                }
                 Button("Синхронизировать", systemImage: "arrow.clockwise") {
                     Task { await model.syncLabNow() }
                 }.buttonStyle(.borderedProminent).disabled(model.busy || !model.online || journal.conflict != nil)
@@ -1037,9 +1094,9 @@ private struct ExpenseSyncLabPanel: View {
                         Text("Серверная версия").font(.caption.bold())
                         Text(json(remote.ledger)).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
                     }
-                    Text("Выбор относится ко всей тестовой базе, включая категории и бюджет. Другая версия будет сохранена в отдельном файле восстановления.").font(.caption).foregroundStyle(.secondary)
+                    Text("Выбор относится ко всей базе расходов, включая категории и бюджет. Другая версия будет сохранена в отдельном файле восстановления.").font(.caption).foregroundStyle(.secondary)
 
-                } else {
+                } else if model.isLab {
                     DisclosureGroup("Имитация другого устройства и сбоя") {
                         Button("Добавить расход на другом устройстве (7,77 BYN)") { Task { await model.peerAdd() } }.disabled(model.busy || journal.base == nil)
                         Picker("Расход для изменения", selection: $peerTarget) {
@@ -1064,7 +1121,7 @@ private struct ExpenseSyncLabPanel: View {
                 Task { await model.resolveLab(reviewed: remote, local: local, chosen: chosen) }
             }
             Button("Отмена", role: .cancel) {}
-        } message: { Text("Обе исходные версии будут сохранены в резервной копии. Это только тестовая база.") }
+        } message: { Text("Обе исходные версии будут сохранены в резервной копии. Выбор применяется ко всей базе расходов.") }
     }
     private func prepare(_ remote: NestExpenseCloudSnapshot, _ local: NestExpenseLedger, _ selection: NestExpenseLedger) {
         reviewed = remote; reviewedLocal = local; chosen = selection; review = true
