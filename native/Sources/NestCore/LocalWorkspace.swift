@@ -128,8 +128,52 @@ public actor NestLocalWorkspace {
         return try await visible()
     }
 
+    public func scheduleEntry(_ selected: NestVisibleRecord, owner: String, day: String, time: String = "") async throws -> [NestVisibleRecord] {
+        guard !busy else { throw NestCloudError.invalidResponse }
+        busy = true
+        defer { busy = false }
+        let rows = try await visible()
+        guard let current = rows.first(where: { $0.id == selected.id }),
+              current.localNonce == selected.localNonce, current.record.baseRevision == selected.record.baseRevision,
+              current.record.payload == selected.record.payload,
+              current.status == .cloudCopy || current.status == .pending,
+              current.record.row.data.type == "entry", current.record.row.data.deleted != true,
+              let parent = current.record.row.data.parent,
+              rows.contains(where: { $0.id == parent && $0.record.row.data.type == "list" && $0.record.row.data.deleted != true })
+        else { throw NestCloudError.invalidResponse }
+        let request = try NestListTaskLink.create(entry: current.record, owner: owner, day: day, time: time)
+        guard !rows.contains(where: { $0.id == request.id }) else { throw NestCloudError.invalidResponse }
+        try await outbox.enqueue(request)
+        return try await visible()
+    }
+
     public func saveList(of selected: NestVisibleRecord, title: String? = nil, done: Bool? = nil) async throws -> [NestVisibleRecord] {
-        try await change(selected) { try NestListFields.edit($0, title: title, done: done) }
+        guard let done, title == nil else {
+            return try await change(selected) { try NestListFields.edit($0, title: title, done: done) }
+        }
+        guard !busy else { throw NestCloudError.invalidResponse }
+        busy = true
+        defer { busy = false }
+        let rows = try await visible()
+        guard let current = rows.first(where: { $0.id == selected.id }),
+              current.localNonce == selected.localNonce, current.record.baseRevision == selected.record.baseRevision,
+              current.record.payload == selected.record.payload,
+              current.status == .cloudCopy || current.status == .pending,
+              current.record.row.data.type == "entry", current.record.row.data.deleted != true
+        else { throw NestCloudError.invalidResponse }
+        let target = NestListTaskLink.task(for: current, rows: rows) ?? current
+        guard target.status == .cloudCopy || target.status == .pending else { throw NestCloudError.invalidResponse }
+        let request: NestWriteRequest
+        if target.id == current.id {
+            request = try NestListFields.edit(current.record, done: done)
+        } else {
+            guard !target.record.row.data.isRecurring,
+                  let day = target.record.row.data.date else { throw NestCloudError.invalidResponse }
+            request = try target.record.setCompleted(done, on: day)
+        }
+        if let nonce = target.localNonce { try await outbox.stageEdit(request, expectedNonce: nonce) }
+        else { try await outbox.enqueue(request) }
+        return try await visible()
     }
 
     public func saveListDetails(of selected: NestVisibleRecord, details: NestListDetails) async throws -> [NestVisibleRecord] {
