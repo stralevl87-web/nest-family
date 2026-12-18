@@ -4,7 +4,7 @@ import Foundation
 /// are excluded exactly as in the family web client.
 public enum NestLocalSearch {
     public static func find(_ rows: [NestVisibleRecord], query: String, owner: String = "all", type: String = "all", limit: Int = 100) -> [NestVisibleRecord] {
-        guard ["all","a","d","g"].contains(owner),
+        guard ["all","a","d","g","a+g","d+g"].contains(owner),
               ["all","task","event","list","entry"].contains(type), limit > 0 else { return [] }
         let terms = query.split(whereSeparator: { $0.isWhitespace }).map { fold(String($0)) }
         guard !terms.isEmpty else { return [] }
@@ -15,7 +15,7 @@ public enum NestLocalSearch {
             let item = row.record.row.data
             let group = ["task","event"].contains(item.type) ? item.group : "g"
             guard item.deleted != true, type == "all" || type == item.type,
-                  owner == "all" || owner == group,
+                  NestCalendar.matchesOwner(group, filter: owner),
                   item.type != "entry" || item.parent.flatMap({ lists[$0] }) != nil else { return false }
             let subtasks = (try? NestTaskExtras(record: row.record))?.subtasks.map(\.title) ?? []
             let fields = [item.title, item.notes ?? "", names[group] ?? "", item.date ?? "", item.parent.flatMap { lists[$0] } ?? ""] + subtasks
