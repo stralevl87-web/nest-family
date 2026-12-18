@@ -58,6 +58,38 @@ public actor NestExpenseRPCTransport: NestExpenseCloudTransport {
         guard data.count <= 40_000_000 else { throw NestExpenseLedgerError.sizeLimit }
         return data
     }
+    public func readAvailability() async throws -> [NestAvailabilityRecord] {
+        let body = try JSONEncoder().encode(["p_family": family])
+        let data = try await rpc("nest_availability_read_v1", body: body)
+        let records = try JSONDecoder().decode([NestAvailabilityRecord].self, from: data)
+        guard Set(records.map(\.id)).count == records.count else { throw NestExpenseRPCError.invalidResponse }
+        for record in records {
+            guard record.revision > 0 else { throw NestExpenseRPCError.invalidResponse }
+            try record.block.validate()
+            if record.block.ownerID != account && record.block.visibility == .busy &&
+                record.block.title != "Занят / занята" { throw NestExpenseRPCError.invalidResponse }
+        }
+        return records
+    }
+
+    public func writeAvailability(id: UUID, base: Int, block: NestBusyBlock?) async throws -> Int {
+        guard base >= 0, base < Int.max else { throw NestExpenseRPCError.invalidResponse }
+        var value: Any = NSNull()
+        if let block {
+            guard block.ownerID == account, block.id == id else { throw NestExpenseRPCError.unauthorized }
+            try block.validate()
+            value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(block))
+        } else if base == 0 { throw NestExpenseRPCError.invalidResponse }
+        let body = try JSONSerialization.data(withJSONObject: [
+            "p_family": family.uuidString.lowercased(), "p_id": id.uuidString.lowercased(),
+            "p_base": base, "p_block": value
+        ])
+        let data = try await rpc("nest_availability_write_v1", body: body)
+        let revision = try JSONDecoder().decode(Int.self, from: data)
+        guard revision == base + 1 else { throw NestExpenseRPCError.invalidResponse }
+        return revision
+    }
+
     public func read(family: UUID) async throws -> NestExpenseCloudSnapshot {
         guard family == self.family else { throw NestExpenseSyncError.scopeMismatch }
         let body = try JSONEncoder().encode(["p_family": family])
