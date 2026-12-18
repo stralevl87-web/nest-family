@@ -12,8 +12,8 @@ This branch is based on the installed native/v1.1-sync line. Do not deploy or me
 - Recurrence-aware month calendar with family markers.
 - Native checklist-to-task links with deterministic IDs and shared completion projection; one task per source, non-repeating. Native-only status projection until web client is updated; titles are copied at scheduling, not mirrored. Deleting a task does not delete its source entry. Restore deleted linked tasks in Trash rather than creating duplicates.
 - Optional one-time local account-scoped profile selection for default personal + shared agenda. Full family access stays unchanged. Each device needs its own initial selection.
-- Device-local rest timer attached to list entries with duration in Rest/Leisure categories. One active timer per account/device, persistent deadline, pause/resume/stop, compact Day panel and permission-dependent local notification. No automatic checklist completion or spouse alerts.
-- Twenty-one new core tests (expected 143 total if baseline was 122).
+- Device-local rest timer with 36 preset activities in six collapsible groups, adjustable durations, optional custom quick activity, and personal list entries in Rest/Leisure categories. One active timer per account/device, persistent deadline, pause/resume/stop, compact Day panel and permission-dependent local notification. No automatic checklist completion or spouse alerts.
+- Twenty-two new core tests (expected 144 total if baseline was 122).
 
 ## Not yet implemented or deployed
 - Editable categories and moving existing lists.
@@ -32,6 +32,6 @@ git worktree add --track -b native/v2.0-family-spaces ~/NEST-v2 origin/native/v2
 cd ~/NEST-v2/native
 bash scripts/check-family-release.sh
 ```
-The existing worktree remains on the installed release branch. Do not install this development build merely to run tests. Check expected total of 143 core tests if the baseline is 122. No cloud calls should occur during these unit tests.
+The existing worktree remains on the installed release branch. Do not install this development build merely to run tests. Check expected total of 144 core tests if the baseline is 122. No cloud calls should occur during these unit tests.
 
 Before release: check both parent accounts, folder creation, checklist, edit, delete/restore, restart/offline, existing data and widgets. Confirm native builds and signed-device installation. Additive migrations only and never apply without checking the production schema.
