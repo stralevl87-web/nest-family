@@ -127,6 +127,18 @@ public struct NestCloud: Sendable {
         return try JSONDecoder().decode(UUID.self, from: raw)
     }
 
+    /// The isolated test backend advertises its marker before any password is sent.
+    public func verifyExpenseTestProject() async throws {
+        let raw = try await request(path: "/rest/v1/rpc/nest_expense_test_marker_v1", body: [:])
+        guard try JSONDecoder().decode(String.self, from: raw) == "nest-expense-isolated-test-v1"
+        else { throw NestCloudError.invalidConfig }
+    }
+    public func expenseTestScope(token: String) async throws -> UUID {
+        guard !token.isEmpty else { throw NestCloudError.unauthorized }
+        let raw = try await request(path: "/rest/v1/rpc/nest_expense_test_scope_v1", body: [:], token: token)
+        return try JSONDecoder().decode(UUID.self, from: raw)
+    }
+
     public func readScoped(family: UUID, token: String) async throws -> Data {
         guard !token.isEmpty else { throw NestCloudError.unauthorized }
         let raw = try await request(path: "/rest/v1/rpc/nest_native_read",
