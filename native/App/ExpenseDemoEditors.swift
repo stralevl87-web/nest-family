@@ -146,11 +146,16 @@ struct ExpenseDemoRuleEditor: View {
             _title = State(initialValue: existing.title)
             _amount = State(initialValue: NestExpenseInput.decimalString(existing.minor))
             _owner = State(initialValue: existing.owner)
-            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = ExpenseDemoModel.timeZone
+            let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())) ?? Date()
             let key = ExpenseDemoModel.day(tomorrow)
-            let upper = Calendar.current.date(byAdding: .year, value: 2, to: tomorrow) ?? tomorrow
-            let upcoming = (try? NestExpenseCalendar.custom(from: key, through: ExpenseDemoModel.day(upper))).flatMap { try? existing.occurrences(in: $0).first?.day } ?? nil
-            let next = upcoming.map(ExpenseDemoModel.date) ?? tomorrow
+            let upper = calendar.date(byAdding: .year, value: 11, to: tomorrow) ?? tomorrow
+            var next = max(ExpenseDemoModel.date(existing.start), tomorrow)
+            if let range = try? NestExpenseCalendar.custom(from: key, through: ExpenseDemoModel.day(upper)),
+               let events = try? existing.occurrences(in: range), let first = events.first {
+                next = ExpenseDemoModel.date(first.day)
+            }
             _start = State(initialValue: next)
             _end = State(initialValue: existing.end.map(ExpenseDemoModel.date) ?? next)
             _hasEnd = State(initialValue: existing.end != nil)
@@ -186,8 +191,12 @@ struct ExpenseDemoRuleEditor: View {
                         Toggle("Интервал в месяцах", isOn: $customMonths)
                         Stepper("Каждые \(customInterval)", value: $customInterval, in: 1...(customMonths ? 120 : 366))
                     }
-                    DatePicker(existing == nil ? "Первый платёж" : "Первый платёж по новому правилу", selection: $start, displayedComponents: .date)
-                    if existing != nil { Text("Старое правило действует по сегодня включительно. Новый график начнётся с выбранной будущей даты; прежние записи не меняются.").font(.caption) }
+                    if existing != nil {
+                        DatePicker("Первый платёж по новому правилу", selection: $start, displayedComponents: .date)
+                        Text("Новая дата должна быть позже сегодня. Прежние записи сохраняются; новый график привязан к выбранной дате, старые будущие паузы не переносятся.").font(.caption)
+                    } else {
+                        DatePicker("Первый платёж", selection: $start, displayedComponents: .date)
+                    }
                     Toggle("Есть дата окончания", isOn: $hasEnd)
                     if hasEnd { DatePicker("Последний день", selection: $end, in: start..., displayedComponents: .date) }
                 }
@@ -196,7 +205,7 @@ struct ExpenseDemoRuleEditor: View {
                     Text(automatic ? "При открытии NEST начисляются все наступившие платежи, включая прошедшие даты. Это запись по расписанию, не подтверждение банком." : "Платёж остаётся в плане до подтверждения.").font(.caption)
                 }
                 if let error { Text(error).foregroundStyle(.red) }
-                Button("Сохранить") { save() }.disabled(saving || model.busy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (try? NestExpenseInput.minor(amount, currency: currency)) == nil)
+                Button("Сохранить") { save() }.disabled(saving || model.busy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (try? NestExpenseInput.minor(amount, currency: currency)) == nil || (existing != nil && ExpenseDemoModel.day(start) <= ExpenseDemoModel.day()) || (hasEnd && ExpenseDemoModel.day(end) < ExpenseDemoModel.day(start)))
             }.scrollContentBackground(.hidden).background(NestTheme.background)
                 .navigationTitle(existing == nil ? "Регулярный расход" : "Будущие платежи").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
