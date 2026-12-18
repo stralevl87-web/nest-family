@@ -16,6 +16,19 @@ public struct NestExpenseBudget: Codable, Equatable, Sendable {
     fileprivate var key: String { (month ?? "*") + ":" + currency }
 }
 
+public struct NestExpenseCategory: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let name: String
+    public let archived: Bool
+    public init(id: String, name: String, archived: Bool = false) throws {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, id.count <= 180, !title.isEmpty, title.count <= 60,
+              !title.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+        else { throw NestExpenseLedgerError.invalidState }
+        self.id = id; self.name = title; self.archived = archived
+    }
+}
+
 public struct NestExpenseLedger: Codable, Equatable, Sendable {
     public fileprivate(set) var version = 1
     public fileprivate(set) var expenses: [NestExpense] = []
@@ -26,6 +39,11 @@ public struct NestExpenseLedger: Codable, Equatable, Sendable {
     public fileprivate(set) var coverageStart: String?
     // Optional for backwards-compatible decoding of the initial demo ledger.
     public fileprivate(set) var favoriteIDs: Set<UUID>?
+    // Optional: previous ledger files decode unchanged. Stable IDs never change.
+    public fileprivate(set) var categoryOverrides: [NestExpenseCategory]?
+    public func categoryOverride(_ id: String) -> NestExpenseCategory? {
+        categoryOverrides?.first { $0.id == id }
+    }
     public var favorites: [NestExpense] { active.filter { (favoriteIDs ?? []).contains($0.id) && $0.minor > 0 } }
     public init() {}
     public var active: [NestExpense] { expenses.filter { !deleted.contains($0.id) } }
@@ -60,6 +78,15 @@ public struct NestExpenseLedger: Codable, Equatable, Sendable {
               skipped.count <= 100_000, budgets.count <= 2_000,
               coverageStart == nil || NestExpenseCalendar.date(coverageStart ?? "") != nil
         else { throw NestExpenseLedgerError.invalidState }
+        let categories = categoryOverrides ?? []
+        guard categories.count <= 250, Set(categories.map(\.id)).count == categories.count else {
+            throw NestExpenseLedgerError.invalidState
+        }
+        for item in categories {
+            guard try NestExpenseCategory(id: item.id, name: item.name, archived: item.archived) == item else {
+                throw NestExpenseLedgerError.invalidState
+            }
+        }
         var byID: [UUID:NestExpense] = [:]
         var recurring = Set<String>()
         let ruleIDs = Set(rules.map(\.id))
@@ -223,6 +250,14 @@ public actor NestExpenseStore {
     }
     public func setBudget(_ budget: NestExpenseBudget) throws {
         var next = value; next.budgets.removeAll { $0.key == budget.key }; next.budgets.append(budget); try commit(next)
+    }
+    public func setCategory(_ category: NestExpenseCategory) throws {
+        var next = value
+        var categories = next.categoryOverrides ?? []
+        categories.removeAll { $0.id == category.id }
+        categories.append(category)
+        next.categoryOverrides = categories
+        try commit(next)
     }
     public func setCoverageStart(_ day: String?) throws {
         var next = value; next.coverageStart = day; try commit(next)
