@@ -201,7 +201,10 @@ struct MacDashboard: View {
                     Spacer()
                     if busy { ProgressView().controlSize(.small) }
                 }
-                if page == "today" { FamilySpaceStrip { selectedSpace = $0 } }
+                if page == "today" {
+                    FamilySpaceStrip { selectedSpace = $0 }
+                    if workspace != nil { FamilyAvailabilityPanel(family: family, day: dateKey) }
+                }
                 if page != "trash" {
                     HStack {
                         Picker("Для кого", selection: $owner) {
