@@ -229,6 +229,7 @@ struct ModernDashboardFixture: View {
             VStack(alignment: .leading, spacing: 20) {
                 dateStrip
                 FamilySpaceStrip { selectedSpace = $0 }
+                if let family, ready { FamilyAvailabilityPanel(family: family, day: day) }
                 familyFilter
                 NavigationLink {
                     backlog
