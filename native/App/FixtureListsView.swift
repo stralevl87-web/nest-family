@@ -21,6 +21,8 @@ struct FixtureListsView: View {
     var inputScope = "unfiled"
     @State private var draftID = UUID()
     @State private var inputLoaded = false
+    @State private var loadedInputKey: String?
+    @State private var inputReadFailed = false
     @State private var moving: NestVisibleRecord?
     @State private var detailRecord: NestVisibleRecord?
     @State private var parent: String?
@@ -134,7 +136,7 @@ struct FixtureListsView: View {
             Section(selected == nil ? "Новый список" : "Новый пункт") {
                 TextField("Название", text: Binding(get: { title }, set: { value in
                     title = value; persistInput()
-                })).disabled(working || !inputLoaded)
+                })).disabled(working || !inputLoaded || loadedInputKey != draftKey || inputReadFailed)
                 Button("Добавить") {
                     let value = title
                     let target = selected?.id
@@ -147,7 +149,7 @@ struct FixtureListsView: View {
                             if draftKey == key { title = ""; draftID = UUID() }
                         }
                     }
-                }.disabled(working || busy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selected?.status == .reviewNeeded)
+                }.disabled(working || busy || !inputLoaded || loadedInputKey != draftKey || inputReadFailed || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selected?.status == .reviewNeeded)
             }.listRowBackground(NestTheme.surface)
         }
         .scrollContentBackground(.hidden).background { NestTheme.background.ignoresSafeArea() }
@@ -180,19 +182,21 @@ struct FixtureListsView: View {
         }
     }
     private func restoreInput() {
-        inputLoaded = false
-        defer { inputLoaded = true }
+        inputLoaded = false; inputReadFailed = false
+        let key = draftKey
+        defer { loadedInputKey = key; inputLoaded = true }
         do {
             if let saved = try attachmentFamily?.drafts.read(NestInputDraft.self, key: draftKey) {
                 title = saved.title; draftID = saved.id
             } else { title = ""; draftID = UUID() }
         } catch {
             title = ""; draftID = UUID()
-            message = "Не удалось прочитать локальный черновик."
+            inputReadFailed = true
+            message = "Локальный черновик не прочитан и не будет перезаписан."
         }
     }
     private func persistInput() {
-        guard inputLoaded, let store = attachmentFamily?.drafts else { return }
+        guard inputLoaded, loadedInputKey == draftKey, !inputReadFailed, let store = attachmentFamily?.drafts else { return }
         do {
             if title.isEmpty { try store.clear(key: draftKey) }
             else { try store.save(NestInputDraft(id: draftID, title: title), key: draftKey) }
