@@ -5,7 +5,7 @@ import NestCore
 struct NestMacApp: App {
     var body: some Scene {
         Window("NEST · Демо", id: "main") { MacDashboard() }
-            .defaultSize(width: 900, height: 620)
+            .defaultSize(width: 1100, height: 760)
     }
 }
 
@@ -24,6 +24,7 @@ private struct MacDashboard: View {
     @State private var busy = false
     @State private var error: String?
     @State private var deleting: NestVisibleRecord?
+    @AppStorage("nest.mac.fixture.appearance") private var appearance = 0
 
     private let names = ["a":"Алексей","d":"Диана","g":"Общие","all":"Все"]
     private var dateKey: String { NestCalendar.key(day) }
@@ -51,8 +52,39 @@ private struct MacDashboard: View {
                 Label("Без срока", systemImage: "tray").tag("undated")
                 Label("Поиск", systemImage: "magnifyingglass").tag("search")
                 Label("Корзина", systemImage: "trash").tag("trash")
+                #if DEBUG
+                Label("Расходы", systemImage: "wallet.bifold").tag("expenses")
+                #endif
             }.navigationTitle("NEST")
+                .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
         } detail: {
+            #if DEBUG
+            if page == "expenses" {
+                NavigationStack { ExpenseDemoScreen() }
+            } else {
+                taskDetail
+            }
+            #else
+            taskDetail
+            #endif
+        }
+        .tint(NestTheme.accent)
+        .environment(\.locale, Locale(identifier: "ru_RU"))
+        .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
+        .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Picker("Тема", selection: $appearance) {
+                    Text("Системная").tag(0); Text("Светлая").tag(1); Text("Тёмная").tag(2)
+                }.pickerStyle(.menu).help("Оформление NEST")
+            }
+        }
+        .task { await start() }
+        .confirmationDialog("Переместить в корзину?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { row in
+            Button("В корзину", role: .destructive) { perform { try await $0.setDeleted(of: row, deleted: true) } }
+            Button("Отмена", role: .cancel) {}
+        } message: { row in Text(row.record.row.data.title) }
+    }
+    private var taskDetail: some View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text(page == "trash" ? "Корзина" : page == "search" ? "Поиск" : page == "undated" ? "Без срока" : "Мой день")
@@ -120,13 +152,7 @@ private struct MacDashboard: View {
                 }
                 if let error { Text(error).foregroundStyle(.red).font(.footnote) }
                 Label("Изолированное демо · данные только на этом Mac", systemImage: "lock.shield").font(.caption).foregroundStyle(.secondary)
-            }.padding(20)
-        }
-        .task { await start() }
-        .confirmationDialog("Переместить в корзину?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { row in
-            Button("В корзину", role: .destructive) { perform { try await $0.setDeleted(of: row, deleted: true) } }
-            Button("Отмена", role: .cancel) {}
-        } message: { row in Text(row.record.row.data.title) }
+            }.padding(20).background(NestTheme.background)
     }
 
     private func start() async {
