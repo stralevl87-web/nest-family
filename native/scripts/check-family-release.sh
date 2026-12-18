@@ -13,7 +13,9 @@ run() {
     grep -E 'Executed [0-9]+ tests|BUILD SUCCEEDED' "$logs/$name.log" | tail -n 4 || true
   else
     echo "FAIL: $name"
-    tail -n 40 "$logs/$name.log"
+    if ! grep -nE "error:|fatal error:|failed:|Assertion failed" "$logs/$name.log" | cut -c1-500 | head -n 60; then
+      tail -n 15 "$logs/$name.log" | cut -c1-500
+    fi
     failed=1
   fi
 }
