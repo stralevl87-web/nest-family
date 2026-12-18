@@ -9,6 +9,7 @@ import WidgetKit
 struct NativeTestHub: View {
     enum Mode { case menu, demo, preview, family }
     @State private var mode: Mode
+    @State private var quickExpenseRequest: UUID?
 
     init(initial: Mode = .menu) { _mode = State(initialValue: initial) }
 
@@ -42,7 +43,7 @@ struct NativeTestHub: View {
                     }.navigationTitle("NEST")
                 }
             case .demo:
-                ModernDashboardFixture(exit: { switchMode(.menu) })
+                ModernDashboardFixture(exit: { switchMode(.menu) }, quickExpenseRequest: $quickExpenseRequest)
             case .preview:
                 ScopedFamilyPreview()
                     .safeAreaInset(edge: .top) {
@@ -54,10 +55,15 @@ struct NativeTestHub: View {
             }
         }
         .task { if mode != .demo { clearDemoPublication() } }
+        .onOpenURL { url in
+            guard NestExpenseQuickRoute.matches(url), mode == .demo || mode == .menu else { return }
+            quickExpenseRequest = UUID()
+            switchMode(.demo)
+        }
     }
 
     private func switchMode(_ next: Mode) {
-        if next != .demo { clearDemoPublication() }
+        if next != .demo { quickExpenseRequest = nil; clearDemoPublication() }
         mode = next
     }
     private func clearDemoPublication() {
