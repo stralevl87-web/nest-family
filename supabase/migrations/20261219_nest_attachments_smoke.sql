@@ -29,10 +29,17 @@ begin
  if not public.nest_attachment_object_allowed_v1(p,false)
  or public.nest_attachment_object_allowed_v1(p,true)
  then raise exception 'Second parent access mismatch'; end if;
+ -- Separate mutation and STABLE authorization reads into distinct SQL statements.
+ -- A STABLE function uses the snapshot at the start of its calling statement.
  if not public.nest_attachment_hide_v1(f,e,i,true)
- or public.nest_attachment_object_allowed_v1(p,false)
- then raise exception 'Soft removal failed'; end if;
- if not public.nest_attachment_hide_v1(f,e,i,false) then raise exception 'Restore failed'; end if;
+ then raise exception 'Soft removal mutation failed'; end if;
+ if public.nest_attachment_object_allowed_v1(p,false)
+ or public.nest_attachment_object_allowed_v1(p,true)
+ then raise exception 'Hidden attachment still accessible'; end if;
+ if not public.nest_attachment_hide_v1(f,e,i,false)
+ then raise exception 'Restore mutation failed'; end if;
+ if not public.nest_attachment_object_allowed_v1(p,false)
+ then raise exception 'Restored attachment still inaccessible'; end if;
  perform set_config('request.jwt.claim.sub',stranger::text,true);
  if public.nest_attachment_object_allowed_v1(p,false)
  or public.nest_attachment_object_allowed_v1(p,true)
