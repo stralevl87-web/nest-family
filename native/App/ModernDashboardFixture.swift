@@ -139,7 +139,7 @@ struct ModernDashboardFixture: View {
         }
         .sheet(item: $selectedSpace) { space in
             FamilySpaceFolderView(space: space, rows: rows, busy: busy || !ready,
-                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry,
+                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry, restTimer: family?.restTimer,
                 deleteRecord: { try await setDeleted($0, deleted: true) })
         }
         .sheet(item: $listEditing) { record in
@@ -237,7 +237,10 @@ struct ModernDashboardFixture: View {
                 if let family, ready, family.dayProfile.isEmpty {
                     DayProfileChoice { profile in family.selectDayProfile(profile); owner = family.personalFilter }
                 }
-                if let family, ready { FamilyAvailabilityPanel(family: family, day: day) }
+                if let family, ready {
+                    RestTimerPanel(controller: family.restTimer)
+                    FamilyAvailabilityPanel(family: family, day: day)
+                }
                 familyFilter
                 NavigationLink {
                     backlog
