@@ -1,4 +1,3 @@
-#if DEBUG
 import SwiftUI
 import WidgetKit
 import NestCore
@@ -47,4 +46,4 @@ struct NestExpenseQuickWidget: Widget {
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
-#endif
+
