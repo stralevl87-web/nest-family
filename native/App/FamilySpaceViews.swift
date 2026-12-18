@@ -144,3 +144,59 @@ struct FamilyListDetailsEditor: View {
         #endif
     }
 }
+
+@MainActor
+struct ListScheduleEditor: View {
+    let entry: NestVisibleRecord
+    let save: (String, String, String) async throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var owner: String
+    @State private var date = Date()
+    @State private var hasTime = false
+    @State private var time = Date()
+    @State private var busy = false
+    @State private var error: String?
+
+    init(entry: NestVisibleRecord, defaultOwner: String, save: @escaping (String, String, String) async throws -> Void) {
+        self.entry = entry; self.save = save
+        _owner = State(initialValue: ["a","d","g"].contains(defaultOwner) ? defaultOwner : "g")
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Задача") { Text(entry.record.row.data.title) }
+                Section("Когда и для кого") {
+                    Picker("Для кого", selection: $owner) {
+                        Text("Лёша").tag("a")
+                        Text("Диана").tag("d")
+                        Text("Общие").tag("g")
+                    }
+                    DatePicker("Дата", selection: $date, displayedComponents: .date)
+                    Toggle("Указать время", isOn: $hasTime)
+                    if hasTime { DatePicker("Время", selection: $time, displayedComponents: .hourAndMinute) }
+                }
+                Text("Выполнение в списке и календаре будет общим.").font(.caption).foregroundStyle(.secondary)
+                if let error { Text(error).foregroundStyle(.red) }
+            }
+            .disabled(busy)
+            .navigationTitle("Запланировать")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() }.disabled(busy) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("В план") {
+                        Task {
+                            busy = true; defer { busy = false }
+                            let parts = NestCalendar.calendar().dateComponents([.hour,.minute], from: time)
+                            let clock = hasTime ? String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0) : ""
+                            do { try await save(owner, NestCalendar.key(date), clock); dismiss() }
+                            catch { self.error = error.localizedDescription }
+                        }
+                    }.disabled(busy)
+                }
+            }
+        }.interactiveDismissDisabled(busy)
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 320)
+        #endif
+    }
+}
