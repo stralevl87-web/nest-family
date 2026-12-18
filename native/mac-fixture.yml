@@ -25,6 +25,7 @@ targets:
       - App/NestTheme.swift
       - App/FixtureListsView.swift
       - App/FamilySpaceViews.swift
+      - App/FamilyCategoryEditor.swift
       - App/FamilyAttachmentView.swift
       - App/FamilyAvailabilityPanel.swift
       - App/RestTimerPanel.swift
