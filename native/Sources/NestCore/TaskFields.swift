@@ -78,6 +78,9 @@ public struct NestTaskFields: Equatable, Sendable {
         let type = record.row.data.type
         guard record.row.data.deleted != true else { throw NestCloudError.invalidResponse }
         try validate(type: type)
+        if NestListTaskLink.source(of: record) != nil {
+            guard recurrence == "none", !date.isEmpty else { throw NestCloudError.invalidResponse }
+        }
         let previous = try Self(record: record)
         let original = previous.values(type: type)
         let revised = values(type: type)
