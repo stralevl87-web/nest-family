@@ -33,6 +33,7 @@ struct FamilySpaceFolderView: View {
     let saveDetails: (NestVisibleRecord, NestListDetails) async throws -> Void
     let schedule: (NestVisibleRecord, String, String, String) async throws -> Void
     var restTimer: RestTimerController? = nil
+    var attachmentFamily: FamilyBetaSession? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var selectedCategory: NestSpaceCategory?
     @State private var deleting: NestVisibleRecord?
@@ -68,7 +69,7 @@ struct FamilySpaceFolderView: View {
                     busy: busy,
                     create: { title, parent in try await create(title, parent, parent == nil ? location : nil) },
                     update: update, remove: { deleting = $0 },
-                    heading: category.title, linkedRows: rows, defaultAssignee: ["a","d"].contains(space.id) ? space.id : "g", schedule: schedule, saveDetails: saveDetails, restTimer: category.id == "rest" || category.id == "leisure" ? restTimer : nil
+                    heading: category.title, linkedRows: rows, defaultAssignee: ["a","d"].contains(space.id) ? space.id : "g", schedule: schedule, saveDetails: saveDetails, restTimer: category.id == "rest" || category.id == "leisure" ? restTimer : nil, attachmentFamily: attachmentFamily
                 )
             }
             .toolbar {
@@ -93,6 +94,8 @@ struct FamilySpaceFolderView: View {
 @MainActor
 struct FamilyListDetailsEditor: View {
     let record: NestVisibleRecord
+    let attachmentFamily: FamilyBetaSession?
+    @State private var showingAttachments = false
     let save: (NestListDetails) async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var details: NestListDetails
@@ -100,8 +103,8 @@ struct FamilyListDetailsEditor: View {
     @State private var busy = false
     @State private var error: String?
 
-    init(record: NestVisibleRecord, save: @escaping (NestListDetails) async throws -> Void) {
-        self.record = record; self.save = save
+    init(record: NestVisibleRecord, attachmentFamily: FamilyBetaSession? = nil, save: @escaping (NestListDetails) async throws -> Void) {
+        self.record = record; self.save = save; self.attachmentFamily = attachmentFamily
         let current = (try? NestListDetails(record: record.record)) ?? NestListDetails()
         _details = State(initialValue: current)
         _duration = State(initialValue: current.minutes.map { String($0) } ?? "")
@@ -113,6 +116,16 @@ struct FamilyListDetailsEditor: View {
                 Section("Ссылка") {
                     TextField("https://…", text: $details.link)
                     if let url = details.webURL { Link("Открыть ссылку", destination: url) }
+                }
+                if attachmentFamily != nil {
+                    Section("Файлы") {
+                        Button { showingAttachments = true } label: {
+                            Label("Фото, скриншоты и PDF", systemImage: "paperclip")
+                        }.disabled(busy || record.status != .cloudCopy)
+                        if record.status != .cloudCopy {
+                            Text("Вложения доступны после синхронизации пункта списка.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 Section("Продолжительность") {
                     TextField("Минуты (необязательно)", text: $duration)
@@ -139,6 +152,8 @@ struct FamilyListDetailsEditor: View {
                     }.disabled(busy)
                 }
             }
+        }.sheet(isPresented: $showingAttachments) {
+            if let attachmentFamily { FamilyAttachmentView(family: attachmentFamily, entry: record) }
         }.interactiveDismissDisabled(busy)
         #if os(macOS)
         .frame(minWidth: 440, minHeight: 370)
