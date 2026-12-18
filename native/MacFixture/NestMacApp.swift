@@ -82,7 +82,7 @@ struct MacDashboard: View {
                 }
             } else if page == "lists" {
                 NavigationStack {
-                    FixtureListsView(rows: NestFamilySpaces.lists(in: nil, rows: rows), busy: busy || workspace == nil, create: createList, update: updateList, remove: { deleting = $0 }, saveDetails: saveListDetails)
+                    FixtureListsView(rows: NestFamilySpaces.lists(in: nil, rows: rows), busy: busy || workspace == nil, create: createList, update: updateList, remove: { deleting = $0 }, linkedRows: rows, schedule: scheduleEntry, saveDetails: saveListDetails)
                 }
             } else if page == "settings" {
                 settingsDetail
@@ -117,7 +117,7 @@ struct MacDashboard: View {
         } message: { row in Text(row.record.row.data.title) }
         .sheet(item: $selectedSpace) { space in
             FamilySpaceFolderView(space: space, rows: rows, busy: busy || workspace == nil,
-                create: createSpaceList, update: updateList, saveDetails: saveListDetails,
+                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry,
                 deleteRecord: deleteSpaceRecord)
         }
         .sheet(item: $renaming) { row in
@@ -175,6 +175,12 @@ struct MacDashboard: View {
         guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
         busy = true; defer { busy = false }
         rows = try await family.access { try await $0.setDeleted(of: record, deleted: true) }
+    }
+
+    private func scheduleEntry(_ entry: NestVisibleRecord, _ owner: String, _ day: String, _ time: String) async throws {
+        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        busy = true; defer { busy = false }
+        rows = try await family.access { try await $0.scheduleEntry(entry, owner: owner, day: day, time: time) }
     }
 
     private func updateList(_ record: NestVisibleRecord, _ title: String?, _ done: Bool?) async throws {
