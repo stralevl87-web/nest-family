@@ -287,9 +287,11 @@ struct ExpenseCategoryManager: View {
     @State private var saving = false
     var body: some View {
         NavigationStack {
-            Form {
+            ScrollViewReader { proxy in
+                Form {
                 Section(selected == nil ? "Новая категория" : "Переименование") {
                     TextField("Название", text: $name)
+                        .id("category-name-editor")
                     Button("Сохранить") {
                         let id = selected ?? "custom-" + UUID().uuidString.lowercased()
                         save(id: id, title: name, archived: model.ledger.categoryOverride(id)?.archived ?? false)
@@ -306,7 +308,14 @@ struct ExpenseCategoryManager: View {
                             }
                             Spacer()
                             Menu {
-                                Button("Переименовать") { selected = item.0; name = item.1 }
+                                Button("Переименовать") {
+                                    selected = item.0
+                                    name = item.1
+                                    error = nil
+                                    withAnimation(.easeInOut(duration: 0.25)) {
+                                        proxy.scrollTo("category-name-editor", anchor: .top)
+                                    }
+                                }
                                 Button(archived ? "Вернуть" : "В архив") { save(id: item.0, title: item.1, archived: !archived) }
                                     .disabled(!archived && model.categories().count <= 1)
                             } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44) }
@@ -317,6 +326,7 @@ struct ExpenseCategoryManager: View {
                 }.listRowBackground(NestTheme.surface)
                 if let error { Text(error).foregroundStyle(.red) }
             }.scrollContentBackground(.hidden).background(NestTheme.background)
+            }
                 .navigationTitle("Категории")
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
         }.tint(NestTheme.accent).environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(saving)
