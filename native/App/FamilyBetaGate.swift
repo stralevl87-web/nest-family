@@ -224,6 +224,7 @@ struct FamilyBetaGate: View {
                 else if let owner = NestWidgetRoute.owner(from: url) { widgetOwner = owner }
             }
     }
+    @ViewBuilder
     private var content: some View {
         if let account {
             #if os(iOS)
