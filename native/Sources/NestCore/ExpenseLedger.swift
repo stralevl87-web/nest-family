@@ -344,6 +344,27 @@ public extension NestExpenseLedger {
         next.skipped = flags(base.skipped, local.skipped, remote.skipped)
         next.favoriteIDs = flags(base.favoriteIDs ?? [], local.favoriteIDs ?? [], remote.favoriteIDs ?? [])
         next.coverageStart = try choose(base.coverageStart, local.coverageStart, remote.coverageStart, key: "coverage")
+        // Two devices may auto-book the same occurrence while offline.
+        // Only collapse new, identical bookings with no dependent refunds,
+        // favorite flags or tombstones. Any other case requires review.
+        let oldKeys = Set(base.expenses.compactMap(\.recurringKey))
+        let recurring = Dictionary(grouping: next.expenses.filter { $0.recurringKey != nil }, by: { $0.recurringKey! })
+        let referenced = Set(next.expenses.compactMap(\.refundOf))
+            .union(next.deleted).union(next.favoriteIDs ?? [])
+        var redundant = Set<UUID>()
+        for (key, rows) in recurring where rows.count > 1 {
+            guard !oldKeys.contains(key), rows.count == 2,
+                  rows.allSatisfy({ !referenced.contains($0.id) }),
+                  let first = rows.first, let second = rows.last,
+                  first.day == second.day, first.minor == second.minor,
+                  first.currency == second.currency, first.category == second.category,
+                  first.owner == second.owner, first.payer == second.payer,
+                  first.note == second.note, first.exceptional == second.exceptional,
+                  first.refundOf == nil, second.refundOf == nil
+            else { throw NestExpenseMergeError.conflictingRecord("occurrence:" + key) }
+            redundant.insert(first.id.uuidString < second.id.uuidString ? second.id : first.id)
+        }
+        next.expenses.removeAll { redundant.contains($0.id) }
         // Refund caps, recurring-key uniqueness, rule references and limits
         // are checked after merging. Never publish an invalid combination.
         do { return try next.validated() }
