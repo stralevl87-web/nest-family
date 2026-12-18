@@ -73,8 +73,10 @@ struct ModernDashboardFixture: View {
             NavigationStack {
                 if family == nil {
                     ExpenseDemoScreen(quickAddRequest: $quickExpenseRequest, quickEntryActive: tab == 5)
+                } else if let model = family?.expenseModel {
+                    ExpenseDemoScreen(model: model)
                 } else {
-                    ExpenseConnectedGate()
+                    Text("Сеанс завершён. Войдите снова.")
                 }
             }.tabItem { Label("Расходы", systemImage: "wallet.bifold") }.tag(5)
             NavigationStack {
@@ -90,6 +92,13 @@ struct ModernDashboardFixture: View {
         .task {
             await load()
             if family == nil { DemoPhoneCompanion.shared.activate() }
+            guard family != nil else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
+                if scenePhase == .active, tab != 5, editing == nil, !creating, listEditing == nil, extrasRecord == nil, deleting == nil, conflict == nil, !confirmSync {
+                    await familyAction(sync: true)
+                }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: DemoPhoneCompanion.changed)) { _ in
             if family == nil { Task { await load() } }
@@ -199,7 +208,7 @@ struct ModernDashboardFixture: View {
 
     private var notice: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(family == nil ? "Демо · данные только на устройстве" : "Семейная бета · очередь: \(pending)", systemImage: "internaldrive")
+            Label(family == nil ? "Демо · данные только на устройстве" : "Семейная база · очередь: \(pending)", systemImage: "internaldrive")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if busy { ProgressView().accessibilityLabel("Загрузка") }
@@ -415,7 +424,7 @@ struct ModernDashboardFixture: View {
                             familyConflict(conflict)
                         }
                     }
-                    Text("Автоматическая запись пока отключена. Реальные данные не передаются в тестовые виджеты и часы.").font(.caption)
+                    Text("Изменения синхронизируются автоматически при открытом приложении. При отсутствии связи сохраняются локально.").font(.caption)
                 }.listRowBackground(NestTheme.surface)
             }
             Section("Данные") {
@@ -434,7 +443,7 @@ struct ModernDashboardFixture: View {
                     Label("Изолированное демо", systemImage: "lock.shield")
                     Text("Изменения сохраняются локально. Семейная база и рабочее приложение не затрагиваются.")
                 }
-                if let exit { Button("Вернуться к тестам") { exit() }.disabled(busy) }
+                if let exit { Button(family == nil ? "Вернуться к тестам" : "Выйти") { exit() }.disabled(busy) }
                 Button("Перечитать локальные данные") { Task { await load() } }.disabled(busy)
             }.listRowBackground(NestTheme.surface)
         }.scrollContentBackground(.hidden)
