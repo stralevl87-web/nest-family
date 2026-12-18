@@ -2,7 +2,7 @@ import Foundation
 
 /// The first native form covers the shared basic PWA fields. Reminder and
 /// checklist configuration are separate features; existing bytes are retained.
-public struct NestTaskFields: Equatable, Sendable {
+public struct NestTaskFields: Codable, Equatable, Sendable {
     public var title: String
     public var notes: String
     public var owner: String
