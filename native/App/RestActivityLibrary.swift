@@ -28,7 +28,7 @@ struct RestActivityLibrary: View {
                 )) {
                     ForEach(group.activities) { activity in
                         HStack(spacing: 8) {
-                            Image(systemName: activity.icon).foregroundStyle(NestTheme.accent).frame(width: 24)
+                            NestFolderGlyph(icon: activity.icon, style: .rest(group.id), size: 32)
                             Text(activity.title).font(.subheadline)
                             Spacer(minLength: 4)
                             Button { choice = RestChoice(title: activity.title, minutes: activity.minutes) } label: {
@@ -40,13 +40,18 @@ struct RestActivityLibrary: View {
                             Button {
                                 Task { await controller.start(title: activity.title, minutes: activity.minutes) }
                             } label: {
-                                Image(systemName: "play.circle.fill").font(.title2).frame(minWidth: 40, minHeight: 44)
+                                Image(systemName: "play.circle.fill").font(.title2)
+                                    .foregroundStyle(NestFolderStyle.rest(group.id).ink)
+                                    .frame(minWidth: 40, minHeight: 44)
                             }.buttonStyle(.borderless).disabled(active)
                                 .accessibilityLabel("Начать: " + activity.title)
                         }
                     }
                 } label: {
-                    Label(group.title, systemImage: group.icon)
+                    HStack(spacing: 9) {
+                        NestFolderGlyph(icon: group.icon, style: .rest(group.id), size: 36)
+                        Text(group.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
+                    }
                 }
             }
             Button { custom = true } label: { Label("Свой вариант", systemImage: "plus.circle") }.disabled(active)
