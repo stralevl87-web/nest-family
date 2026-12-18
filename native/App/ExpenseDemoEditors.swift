@@ -50,7 +50,7 @@ struct ExpenseDemoEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
-                        TextField("0,00", text: $amount).keyboardType(.decimalPad).font(.largeTitle.bold())
+                        TextField("0,00", text: $amount).nestExpenseDecimalInput().font(.largeTitle.bold())
                             .monospacedDigit().focused($focused).accessibilityLabel("Сумма")
                         Picker("Валюта", selection: $currency) {
                             ForEach(NestExpenseInput.currencies, id: \.self) { Text($0).tag($0) }
@@ -93,11 +93,11 @@ struct ExpenseDemoEditor: View {
                     }
                 }.padding(16)
             }.background(NestTheme.background)
-                .navigationTitle(existing == nil ? "Новый расход" : "Изменить расход").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle(existing == nil ? "Новый расход" : "Изменить расход").nestExpenseInlineTitle()
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
         }
         .tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU"))
-        .interactiveDismissDisabled(saving)
+        .nestExpenseDismissGuard(saving).nestExpenseSheetSize()
         .task { if existing == nil { focused = true } }
     }
     private func save(again: Bool) {
@@ -175,7 +175,7 @@ struct ExpenseDemoRuleEditor: View {
             Form {
                 Section("Платёж") {
                     TextField("Название", text: $title)
-                    TextField("Сумма, " + currency, text: $amount).keyboardType(.decimalPad)
+                    TextField("Сумма, " + currency, text: $amount).nestExpenseDecimalInput()
                     Picker("Категория", selection: $category) {
                         ForEach(model.categories(selected: existing?.category), id: \.0) { Text($0.1).tag($0.0) }
                     }
@@ -207,9 +207,9 @@ struct ExpenseDemoRuleEditor: View {
                 if let error { Text(error).foregroundStyle(.red) }
                 Button("Сохранить") { save() }.disabled(saving || model.busy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (try? NestExpenseInput.minor(amount, currency: currency)) == nil || (existing != nil && ExpenseDemoModel.day(start) <= ExpenseDemoModel.day()) || (hasEnd && ExpenseDemoModel.day(end) < ExpenseDemoModel.day(start)))
             }.scrollContentBackground(.hidden).background(NestTheme.background)
-                .navigationTitle(existing == nil ? "Регулярный расход" : "Будущие платежи").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle(existing == nil ? "Регулярный расход" : "Будущие платежи").nestExpenseInlineTitle()
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
-        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(saving)
+        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU")).nestExpenseDismissGuard(saving).nestExpenseSheetSize()
     }
     private func save() {
         guard !saving else { return }; saving = true
@@ -251,7 +251,7 @@ struct ExpenseDemoBudgetEditor: View {
             Form {
                 Toggle("Включить бюджет", isOn: $enabled)
                 if enabled {
-                    TextField("Месячный лимит, " + currency, text: $amount).keyboardType(.decimalPad)
+                    TextField("Месячный лимит, " + currency, text: $amount).nestExpenseDecimalInput()
                     if currency == "BYN" {
                         HStack { Button("3 000") { amount = "3000" }; Spacer(); Button("5 000") { amount = "5000" } }.buttonStyle(.borderless)
                     }
@@ -272,9 +272,9 @@ struct ExpenseDemoBudgetEditor: View {
                     }
                 }.disabled(saving || model.busy || (enabled && (try? NestExpenseInput.minor(amount, currency: currency)) == nil))
             }.scrollContentBackground(.hidden).background(NestTheme.background)
-                .navigationTitle("Бюджет").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle("Бюджет").nestExpenseInlineTitle()
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
-        }.tint(NestTheme.accent).interactiveDismissDisabled(saving)
+        }.tint(NestTheme.accent).nestExpenseDismissGuard(saving).nestExpenseSheetSize()
     }
 }
 @MainActor
@@ -329,7 +329,7 @@ struct ExpenseCategoryManager: View {
             }
                 .navigationTitle("Категории")
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
-        }.tint(NestTheme.accent).environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(saving)
+        }.tint(NestTheme.accent).environment(\.locale, Locale(identifier: "ru_RU")).nestExpenseDismissGuard(saving).nestExpenseSheetSize()
     }
     private func save(id: String, title: String, archived: Bool) {
         guard !saving else { return }
