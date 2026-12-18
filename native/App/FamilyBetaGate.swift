@@ -223,6 +223,34 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         guard !closed else { throw NestCloudError.sessionRejected }
     }
 
+    private var categoryCacheKey: String {
+        "nest.category.layouts." + identity.projectHost + "." + identity.storageScope.uuidString.lowercased() + "." + identity.userID.uuidString.lowercased()
+    }
+    func cachedCategoryLayouts() -> [NestCategoryLayout] {
+        guard !closed, let data = UserDefaults.standard.data(forKey: categoryCacheKey),
+              let layouts = try? JSONDecoder().decode([NestCategoryLayout].self, from: data),
+              layouts.allSatisfy({ (try? $0.validate()) != nil }) else { return [] }
+        return layouts
+    }
+    func readCategoryLayouts() async throws -> [NestCategoryLayout] {
+        guard let scope = identity.familyID else { throw NestCloudError.unauthorized }
+        let rpc = try await expenseTransport(family: scope)
+        let values = try await rpc.readCategoryLayouts()
+        guard !closed else { throw NestCloudError.sessionRejected }
+        if let data = try? JSONEncoder().encode(values) { UserDefaults.standard.set(data, forKey: categoryCacheKey) }
+        return values
+    }
+    func writeCategoryLayout(_ layout: NestCategoryLayout) async throws -> NestCategoryLayout {
+        guard let scope = identity.familyID else { throw NestCloudError.unauthorized }
+        let rpc = try await expenseTransport(family: scope)
+        let saved = try await rpc.writeCategoryLayout(layout)
+        guard !closed else { throw NestCloudError.sessionRejected }
+        var values = cachedCategoryLayouts().filter { $0.space != saved.space }
+        values.append(saved)
+        if let data = try? JSONEncoder().encode(values) { UserDefaults.standard.set(data, forKey: categoryCacheKey) }
+        return saved
+    }
+
     func attachmentTransport() async throws -> NestAttachmentTransport {
         let family = try await checkScope()
         guard !closed else { throw NestCloudError.sessionRejected }
