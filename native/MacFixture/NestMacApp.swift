@@ -27,6 +27,9 @@ struct MacDashboard: View {
     @State private var day = Date()
     @State private var page: String? = "today"
     @State private var title = ""
+    @State private var quickDraftID = UUID()
+    @State private var quickDraftLoaded = false
+    @State private var quickDraftReadFailed = false
     @State private var newOwner = "g"
     @State private var important = false
     @State private var query = ""
@@ -113,6 +116,11 @@ struct MacDashboard: View {
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
             }
         }
+        .onChange(of: title) { _, _ in persistQuickDraft() }
+        .onChange(of: newOwner) { _, _ in persistQuickDraft() }
+        .onChange(of: important) { _, _ in persistQuickDraft() }
+        .onChange(of: day) { _, _ in persistQuickDraft() }
+        .onChange(of: page) { _, _ in persistQuickDraft() }
         .onChange(of: phase) { _, value in
             if value == .active {
                 syncCadence.wake()
@@ -251,12 +259,13 @@ struct MacDashboard: View {
                 if page == "today" || page == "undated" || page == "calendar" {
                     HStack {
                         TextField("Новая задача", text: $title)
+                            .disabled(busy || !quickDraftLoaded || quickDraftReadFailed)
                             .onSubmit { add() }
                         Picker("Для кого", selection: $newOwner) {
                             ForEach(["a","d","g"], id: \.self) { key in Text(names[key] ?? key).tag(key) }
                         }.labelsHidden()
                         Toggle("Важно", isOn: $important)
-                        Button("Добавить") { add() }.disabled(busy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Button("Добавить") { add() }.disabled(busy || !quickDraftLoaded || quickDraftReadFailed || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
                 if page == "search" { TextField("Название, заметка или подзадача", text: $query) }
@@ -334,6 +343,7 @@ struct MacDashboard: View {
             workspace = family.workspace
             owner = family.personalFilter
             if !family.dayProfile.isEmpty { newOwner = family.dayProfile }
+            restoreQuickDraft()
         } catch { self.error = error.localizedDescription }
     }
     private func autoSyncTick() async {
@@ -375,14 +385,43 @@ struct MacDashboard: View {
             catch { self.error = error.localizedDescription }
         }
     }
+    private var quickDraftFields: NestTaskFields {
+        .init(title: title, owner: newOwner, date: page == "undated" ? "" : dateKey, priority: important ? "high" : "normal")
+    }
+    private func restoreQuickDraft() {
+        guard !quickDraftLoaded else { return }
+        defer { quickDraftLoaded = true }
+        do {
+            if let draft = try family.drafts.read(NestEditorDraft.self, key: "mac-quick-task") {
+                guard draft.sourceID == nil, draft.type == "task" else { throw NestCloudError.invalidResponse }
+                quickDraftID = draft.id
+                title = draft.fields.title; newOwner = draft.fields.owner; important = draft.fields.priority == "high"
+                if let date = NestCalendar.date(draft.fields.date) { day = date }
+                else { page = "undated" }
+            }
+        } catch {
+            quickDraftReadFailed = true
+            self.error = "Локальный черновик не прочитан и не будет перезаписан."
+        }
+    }
+    private func persistQuickDraft() {
+        guard quickDraftLoaded, !quickDraftReadFailed, !family.closed else { return }
+        guard ["today","calendar","undated"].contains(page ?? "") else { return }
+        do {
+            if title.isEmpty { try family.drafts.clear(key: "mac-quick-task") }
+            else { try family.drafts.save(NestEditorDraft(id: quickDraftID, type: "task", fields: quickDraftFields), key: "mac-quick-task") }
+        } catch { self.error = "Не удалось сохранить черновик на устройстве." }
+    }
     private func add() {
-        let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
-        let fields = NestTaskFields(title: value, owner: newOwner, date: page == "undated" ? "" : dateKey, priority: important ? "high" : "normal")
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              quickDraftLoaded, !quickDraftReadFailed else { return }
+        let fields = quickDraftFields
+        let id = quickDraftID
         perform { active in
-            let next = try await active.createTask(type: "task", fields: fields)
-            title = ""
-            important = false
+            try family.drafts.save(NestEditorDraft(id: id, type: "task", fields: fields), key: "mac-quick-task")
+            let next = try await active.createTask(type: "task", fields: fields, id: id)
+            try? family.drafts.clear(key: "mac-quick-task")
+            title = ""; important = false; quickDraftID = UUID()
             return next
         }
     }
