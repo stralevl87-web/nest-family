@@ -35,6 +35,20 @@ final class ExpenseDemoModel: ObservableObject {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = timeZone
         return cal.date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12)) ?? Date()
     }
+    func categoryName(_ id: String) -> String {
+        ledger.categoryOverride(id)?.name ?? ExpenseDemoCategories.name(id)
+    }
+    func categoryIcon(_ id: String) -> String { ExpenseDemoCategories.icon(id) }
+    func categories(includeArchived: Bool = false, selected: String? = nil) -> [(String,String,String)] {
+        var ids = ExpenseDemoCategories.items.map { $0.0 }
+        var seen = Set(ids)
+        for id in (ledger.categoryOverrides ?? []).map(\.id) + ledger.expenses.map(\.category) + ledger.rules.map(\.category) where seen.insert(id).inserted {
+            ids.append(id)
+        }
+        if let selected, seen.insert(selected).inserted { ids.append(selected) }
+        return ids.filter { includeArchived || $0 == selected || ledger.categoryOverride($0)?.archived != true }
+            .map { ($0, categoryName($0), categoryIcon($0)) }
+    }
     func load() async {
         guard !busy else { return }
         busy = true; defer { busy = false }
@@ -105,11 +119,17 @@ struct ExpenseDemoScreen: View {
     @State private var exportType: UTType = .commaSeparatedText
     @State private var exportName = "NEST-expenses"
     @State private var showingExport = false
+    @State private var showingImport = false
+    @State private var restoreData: Data?
+    @State private var restoreCount = 0
+    @State private var confirmRestore = false
     @State private var exportMessage: String?
     @State private var categoryFilter = "all"
     @State private var showAllOverviewRows = false
     @State private var showAdd = false
     @State private var showRule = false
+    @State private var showCategories = false
+    @State private var editingRule: NestExpenseRule?
     @State private var showBudget = false
     @State private var edit: NestExpense?
     @State private var deleting: NestExpense?
@@ -140,7 +160,7 @@ struct ExpenseDemoScreen: View {
     private var historyMatches: [NestExpense] {
         periodRows.filter {
             (categoryFilter == "all" || $0.category == categoryFilter) &&
-            NestExpenseSearch.matches($0, query: query, categoryName: ExpenseDemoCategories.name($0.category))
+            NestExpenseSearch.matches($0, query: query, categoryName: model.categoryName($0.category))
         }.sorted { $0.day > $1.day }
     }
     private func exportCSV() {
@@ -199,6 +219,20 @@ struct ExpenseDemoScreen: View {
             case .failure(let error): exportMessage = "Не удалось сохранить файл: " + error.localizedDescription
             }
         }
+        .fileImporter(isPresented: $showingImport, allowedContentTypes: [.json]) { result in
+            do {
+                let url = try result.get()
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max
+                guard size <= 32_000_000 else { throw NestExpenseLedgerError.sizeLimit }
+                let data = try Data(contentsOf: url)
+                guard data.count <= 32_000_000 else { throw NestExpenseLedgerError.sizeLimit }
+                let incoming = try JSONDecoder().decode(NestExpenseLedger.self, from: data).validated()
+                restoreData = data; restoreCount = incoming.expenses.count
+                confirmRestore = true
+            } catch { exportMessage = "Не удалось прочитать копию: " + error.localizedDescription }
+        }
         .task { await model.load() }
         .onChange(of: phase) { _, next in if next == .active { Task { await model.load() } } }
         .sheet(isPresented: $showAdd) {
@@ -229,6 +263,8 @@ struct ExpenseDemoScreen: View {
             }.environment(\.timeZone, ExpenseDemoModel.timeZone)
         }
         .sheet(isPresented: $showRule) { ExpenseDemoRuleEditor(model: model, currency: currency) }
+        .sheet(item: $editingRule) { ExpenseDemoRuleEditor(model: model, currency: $0.currency, existing: $0) }
+        .sheet(isPresented: $showCategories) { ExpenseCategoryManager(model: model) }
         .sheet(isPresented: $showBudget) { ExpenseDemoBudgetEditor(model: model, currency: currency, month: month) }
         .alert(ending != nil ? "Завершить регулярный расход?" : "Переместить расход в корзину?",
                isPresented: Binding(get: { ending != nil || deleting != nil }, set: { if !$0 { ending = nil; deleting = nil } })) {
@@ -240,7 +276,7 @@ struct ExpenseDemoScreen: View {
             Button("Отмена", role: .cancel) {}
         } message: {
             if let rule = ending { Text(rule.title + " · будущие платежи будут прекращены после сегодняшнего дня.") }
-            else if let row = deleting { Text(row.note.isEmpty ? ExpenseDemoCategories.name(row.category) : row.note) }
+            else if let row = deleting { Text(row.note.isEmpty ? model.categoryName(row.category) : row.note) }
         }
     }
     private var sectionPicker: some View {
@@ -289,6 +325,8 @@ struct ExpenseDemoScreen: View {
                 }.pickerStyle(.menu)
             }.font(.subheadline)
             if page != 3 { Toggle("Без крупных разовых", isOn: $ordinaryOnly).font(.subheadline) }
+            Button("Настроить категории", systemImage: "tag") { showCategories = true }
+                .font(.subheadline).disabled(!model.ready || model.busy)
         }
     }
     private var periodPicker: some View {
@@ -358,6 +396,7 @@ struct ExpenseDemoScreen: View {
                     }.font(.subheadline.weight(.medium))
                 }
             }
+            analysisCard
             favoriteCard
             averageCard
             budgetCard
@@ -367,13 +406,65 @@ struct ExpenseDemoScreen: View {
                 if groups.isEmpty { Text("Пока нет расходов").font(.caption).foregroundStyle(.secondary) }
                 ForEach(groups.keys.sorted(), id: \.self) { key in
                     HStack {
-                        Label(ExpenseDemoCategories.name(key), systemImage: ExpenseDemoCategories.icon(key))
+                        Label(model.categoryName(key), systemImage: model.categoryIcon(key))
                         Spacer()
                         Text(sum(groups[key] ?? []).map(money) ?? "Ошибка").monospacedDigit()
                     }.font(.subheadline)
                 }
             }
         }
+    }
+    private var analysisCard: some View {
+        card {
+            Text("Динамика и структура").font(.headline)
+            if let range {
+                let groups = Dictionary(grouping: periodRows.filter { $0.minor > 0 }, by: \.category)
+                let totals = groups.compactMap { key, rows in sum(rows).map { (key, $0) } }.sorted { $0.1 > $1.1 }
+                let maxAmount = totals.first?.1 ?? 0
+                if totals.isEmpty { Text("Нет покупок за период").font(.caption).foregroundStyle(.secondary) }
+                else {
+                    Text("Покупки по категориям · без возвратов").font(.caption).foregroundStyle(.secondary)
+                    ForEach(Array(totals.prefix(6).enumerated()), id: \.offset) { _, item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(model.categoryName(item.0)); Spacer(); Text(money(item.1)).monospacedDigit()
+                            }.font(.subheadline)
+                            GeometryReader { geometry in
+                                Capsule().fill(NestTheme.accent).frame(width: geometry.size.width * CGFloat(Double(item.1) / Double(max(1, maxAmount))))
+                            }.frame(height: 6)
+                        }
+                    }
+                }
+                if let previous = previousRange(range), let currentTotal = sum(periodRows),
+                   let previousTotal = sum(filtered.filter { previous.contains($0.day) }) {
+                    Divider()
+                    Text("Чистые расходы · сравнение периодов").font(.subheadline.weight(.medium))
+                    Text(displayRange(previous)).font(.caption).foregroundStyle(.secondary)
+                    HStack { Text("Предыдущий"); Spacer(); Text(money(previousTotal)).monospacedDigit() }.font(.subheadline)
+                    HStack { Text("Выбранный"); Spacer(); Text(money(currentTotal)).monospacedDigit() }.font(.subheadline)
+                    let (difference, overflow) = currentTotal.subtractingReportingOverflow(previousTotal)
+                    if !overflow {
+                        HStack { Text("Разница"); Spacer(); Text(money(difference)).monospacedDigit() }.font(.subheadline.bold())
+                    }
+                    if (model.ledger.coverageStart ?? "9999-12-31") > previous.start {
+                        Text("История предыдущего периода может быть неполной.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if range.endExclusive > today {
+                        Text("Выбранный период может быть ещё не завершён.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+    private func previousRange(_ range: NestExpenseRange) -> NestExpenseRange? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = ExpenseDemoModel.timeZone
+        let start = ExpenseDemoModel.date(range.start)
+        guard let preceding = calendar.date(byAdding: .day, value: -1, to: start) else { return nil }
+        if period < 4 { return try? NestExpenseCalendar.range([.week,.month,.quarter,.year][period], containing: ExpenseDemoModel.day(preceding)) }
+        let days = calendar.dateComponents([.day], from: start, to: ExpenseDemoModel.date(range.endExclusive)).day ?? 0
+        guard days > 0, let earlier = calendar.date(byAdding: .day, value: -days, to: start) else { return nil }
+        return try? NestExpenseCalendar.custom(from: ExpenseDemoModel.day(earlier), through: ExpenseDemoModel.day(preceding))
     }
     @ViewBuilder private var favoriteCard: some View {
         let favorites = model.ledger.favorites.filter { $0.currency == currency && (owner == "all" || $0.owner == owner) }
@@ -391,7 +482,7 @@ struct ExpenseDemoScreen: View {
                                 }
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(row.note.isEmpty ? ExpenseDemoCategories.name(row.category) : row.note).font(.caption).lineLimit(1)
+                                    Text(row.note.isEmpty ? model.categoryName(row.category) : row.note).font(.caption).lineLimit(1)
                                     Text(money(row.minor)).font(.subheadline.bold()).monospacedDigit()
                                 }.padding(9).background(NestTheme.inset, in: RoundedRectangle(cornerRadius: 10))
                             }.buttonStyle(.plain).disabled(model.busy)
@@ -497,7 +588,7 @@ struct ExpenseDemoScreen: View {
                     Spacer()
                     Picker("Категория", selection: $categoryFilter) {
                         Text("Все").tag("all")
-                        ForEach(ExpenseDemoCategories.items.map { $0.0 }, id: \.self) { key in Text(ExpenseDemoCategories.name(key)).tag(key) }
+                        ForEach(model.categories(includeArchived: true).map { $0.0 }, id: \.self) { key in Text(model.categoryName(key)).tag(key) }
                     }.pickerStyle(.menu)
                 }
                 if !query.isEmpty || categoryFilter != "all" {
@@ -517,12 +608,26 @@ struct ExpenseDemoScreen: View {
                     .disabled(matches.isEmpty || model.busy)
                 Text("CSV учитывает выбранный период, валюту, члена семьи, категорию и поиск. Подходит для Excel и Numbers.").font(.caption).foregroundStyle(.secondary)
                 Button("Сохранить полную копию расходов (JSON)") { exportBackup() }.disabled(model.busy)
-                Text("Все локальные расходы, платежи, бюджеты и корзина. Восстановление из файла пока недоступно.").font(.caption).foregroundStyle(.secondary)
+                Text("Все локальные расходы, платежи, бюджеты и корзина.").font(.caption).foregroundStyle(.secondary)
+                Button("Восстановить из JSON") { showingImport = true }.disabled(model.busy)
+                Text("Только в пустую базу. Существующие записи не перезаписываются.").font(.caption).foregroundStyle(.secondary)
+                .alert("Восстановить копию?", isPresented: $confirmRestore) {
+                    Button("Восстановить") {
+                        guard let data = restoreData else { return }
+                        restoreData = nil
+                        Task {
+                            if await model.change({ try await $0.restoreEmpty(data) }) {
+                                exportMessage = "Копия восстановлена."
+                            } else { exportMessage = "Восстановление отклонено. База должна быть пустой или совпадать с копией." }
+                        }
+                    }
+                    Button("Отмена", role: .cancel) { restoreData = nil }
+                } message: { Text("Операций в копии: \(restoreCount). Записи не будут объединяться с существующей базой.") }
             }
             DisclosureGroup("Корзина", isExpanded: $showTrash) {
                 ForEach(model.ledger.expenses.filter { model.ledger.deleted.contains($0.id) }) { row in
                     HStack {
-                        Text(row.note.isEmpty ? ExpenseDemoCategories.name(row.category) : row.note)
+                        Text(row.note.isEmpty ? model.categoryName(row.category) : row.note)
                         Spacer()
                         Button("Вернуть") { Task { await model.change { try await $0.setDeleted(row.id, false) } } }.disabled(model.busy)
                     }.font(.subheadline)
@@ -550,7 +655,7 @@ struct ExpenseDemoScreen: View {
                         Divider()
                         ForEach(Set(rows.map(\.category)).sorted(), id: \.self) { cat in
                             GridRow {
-                                Text(ExpenseDemoCategories.name(cat)).gridColumnAlignment(.leading)
+                                Text(model.categoryName(cat)).gridColumnAlignment(.leading)
                                 ForEach(months, id: \.self) { m in
                                     Text(sum(rows.filter { $0.category == cat && $0.day.hasPrefix(m) }).map { NestExpenseInput.decimalString($0) } ?? "Ошибка").monospacedDigit()
                                 }
@@ -587,9 +692,9 @@ struct ExpenseDemoScreen: View {
     }
     private func operationRow(_ row: NestExpense) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: ExpenseDemoCategories.icon(row.category)).foregroundStyle(NestTheme.accent)
+            Image(systemName: model.categoryIcon(row.category)).foregroundStyle(NestTheme.accent)
             VStack(alignment: .leading, spacing: 3) {
-                Text(row.note.isEmpty ? ExpenseDemoCategories.name(row.category) : row.note).font(.subheadline.weight(.medium))
+                Text(row.note.isEmpty ? model.categoryName(row.category) : row.note).font(.subheadline.weight(.medium))
                 Text(row.day + " · " + (ExpenseDemoCategories.owners[row.owner] ?? row.owner) + (row.recurringKey != nil ? " · регулярный" : "") + (row.exceptional ? " · разовый" : "") + (row.refundOf != nil ? " · возврат" : "")).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -621,6 +726,7 @@ struct ExpenseDemoScreen: View {
                             Text(rule.title).font(.subheadline.weight(.medium)); Spacer(); Text(money(rule.minor))
                             if rule.end == nil || rule.end! > today {
                                 Menu {
+                                    if rule.start <= today { Button("Изменить будущие платежи") { editingRule = rule } }
                                     Button("Пауза") { pausing = rule }
                                     if rule.start <= today { Button("Завершить", role: .destructive) { ending = rule } }
                                 } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44) }
