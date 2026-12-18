@@ -8,13 +8,13 @@ This branch is based on the installed native/v1.1-sync line. Do not deploy or me
 - Multiple checklist lists per category, using existing list/entry types, local workspace and revision/nonce-based sync.
 - Optional list-entry notes, HTTP(S) links and duration. Old unfiled lists remain in Lists. Existing unknown JSON fields and tombstones retained. Both parents can edit all family folders.
 - Shared iOS/macOS folder and list UI.
-- Core schedule model: one-time or weekly blocks, excluded dates, start/end, full or busy-only visibility, overlap detection. No third hidden option.
+- Core schedule model: one-time or weekly blocks, excluded dates, start/end, shared titles and times, overlap detection. No visibility setting.
 - Nine new core tests.
 
 ## Not yet implemented or deployed
 - Editable categories and moving existing lists.
 - Account-aware personal/common Day filtering, calendar markers and task/list linking.
-- A deployed schedule endpoint and UI. Busy-only titles must be redacted on the server before sending to the other parent. Do not store these blocks as ordinary family events; those are visible through legacy reads and can trigger creation notifications. Bind ownership to authenticated account IDs, not a client-selected profile.
+- Schedule UI and separate authenticated RPC migration written, not deployed or verified. Both parents see all schedule titles and times. Only the owner can edit their periods. Keep schedule separate from ordinary events and creation notifications.
 - Real timer start/pause, persistence and local notification.
 - Private Supabase Storage for PDFs/photos, authenticated family-only access, attachment metadata and cleanup.
 - Tests of actual cloud synchronization between the two accounts; old PWA may display filed lists in its flat list view. No secret or private file data should be added to ordinary JSON list rows.
