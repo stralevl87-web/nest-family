@@ -1,13 +1,14 @@
 #if DEBUG || NEST_FAMILY
 import SwiftUI
 import NestCore
+import Network
 #if os(iOS)
 import WidgetKit
 #endif
 
 /// Real family beta, distinct from demo App Group and old read-only cache.
 /// Credentials stay in memory; local edits survive relaunch in scoped storage.
-/// Only an explicit confirmed Sync action can write to Supabase.
+/// Ordinary edits are staged locally and synchronized automatically in the foreground.
 @MainActor
 final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     let identity: NestAccountIdentity
@@ -25,6 +26,8 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     private let transport: NestPreparedCloudTransport
     private var session: NestStoredSession
     private var checkingScope = false
+    @Published private(set) var networkAvailable = true
+    private let networkMonitor = NWPathMonitor()
     @Published private(set) var expenseModel: ExpenseDemoModel?
     @Published private(set) var pending = 0
     @Published private(set) var conflict: NestStoredConflict?
@@ -41,6 +44,11 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         self.transport = transport; self.session = session
         let saved = UserDefaults.standard.string(forKey: profileKey) ?? ""
         dayProfile = ["a","d"].contains(saved) ? saved : ""
+        networkMonitor.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            Task { @MainActor [weak self] in self?.networkAvailable = online }
+        }
+        networkMonitor.start(queue: DispatchQueue(label: "nest.network.monitor"))
     }
 
     private static let project = "https://hpwdogwajcpoirekmnep.supabase.co"
@@ -136,7 +144,11 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     }
     private func checkScope() async throws -> UUID {
         guard !closed, let family = identity.familyID else { throw NestCloudError.unauthorized }
-        guard !checkingScope else { throw NestCloudError.invalidResponse }
+        while checkingScope {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            guard !closed else { throw NestCloudError.sessionRejected }
+        }
+        try Task.checkCancellation()
         checkingScope = true; defer { checkingScope = false }
         if session.needsRefresh() {
             do {
@@ -185,7 +197,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         let choice: NestConflictChoice = remote ? .useRemote : .submitReviewedPayload((reviewed.stagedDraft ?? reviewed.operation).payload)
         let next = try await workspace.resolveConflict(nonce: reviewed.operation.nonce, reviewedResponse: reviewed.rawResponse, choice: choice)
         try await inspect()
-        status = remote ? "Сохранена серверная версия." : "Локальная версия ожидает явной отправки."
+        status = remote ? "Сохранена серверная версия." : "Локальная версия сохранена в очереди."
         publish(next)
         return next
     }
@@ -260,6 +272,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
 
     func close() async {
         restTimer.close()
+        networkMonitor.cancel()
         closed = true
         Self.forgetSession()
         await expenseModel?.closeConnection()
