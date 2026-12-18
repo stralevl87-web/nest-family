@@ -15,6 +15,7 @@ struct FixtureListsView: View {
     var schedule: ((NestVisibleRecord, String, String, String) async throws -> Void)? = nil
     @State private var scheduling: NestVisibleRecord?
     var saveDetails: ((NestVisibleRecord, NestListDetails) async throws -> Void)? = nil
+    var restTimer: RestTimerController? = nil
     @State private var detailRecord: NestVisibleRecord?
     @State private var parent: String?
     @State private var title = ""
@@ -36,6 +37,7 @@ struct FixtureListsView: View {
 
     var body: some View {
         List {
+            if let restTimer { RestTimerPanel(controller: restTimer).listRowBackground(NestTheme.surface) }
             if let message {
                 Section { Text(message).foregroundStyle(.red) }.listRowBackground(NestTheme.surface)
             }
@@ -83,6 +85,14 @@ struct FixtureListsView: View {
                             } else if schedule != nil && NestListTaskLink.task(for: entry, rows: linkedRows, includeDeleted: true) == nil {
                                 Button { scheduling = entry } label: { Image(systemName: "calendar.badge.plus").frame(minWidth: 32, minHeight: 44) }
                                     .buttonStyle(.borderless).disabled(blocked(entry)).accessibilityLabel("Запланировать задачу")
+                            }
+                            if let restTimer, let details = try? NestListDetails(record: entry.record),
+                               let minutes = details.minutes, (1...720).contains(minutes) {
+                                Button {
+                                    Task { await restTimer.start(title: entry.record.row.data.title, minutes: minutes) }
+                                } label: {
+                                    Image(systemName: "play.circle.fill").font(.title2).frame(minWidth: 38, minHeight: 44)
+                                }.buttonStyle(.borderless).accessibilityLabel("Начать отдых: " + entry.record.row.data.title)
                             }
                             if entry.status != .cloudCopy { Image(systemName: "internaldrive").foregroundStyle(.secondary) }
                             #if os(macOS)
