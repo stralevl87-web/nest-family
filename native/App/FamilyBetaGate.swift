@@ -6,12 +6,14 @@ import NestCore
 /// Credentials stay in memory; local edits survive relaunch in scoped storage.
 /// Only an explicit confirmed Sync action can write to Supabase.
 @MainActor
-final class FamilyBetaSession: ObservableObject {
+final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     let identity: NestAccountIdentity
     let workspace: NestLocalWorkspace
     private let cloud: NestCloud
     private let transport: NestPreparedCloudTransport
     private var session: NestStoredSession
+    private var checkingScope = false
+    @Published private(set) var expenseModel: ExpenseDemoModel?
     @Published private(set) var pending = 0
     @Published private(set) var conflict: NestStoredConflict?
     @Published private(set) var status = "Семейная копия загружена"
@@ -38,6 +40,8 @@ final class FamilyBetaSession: ObservableObject {
         _ = try await workspace.acceptRead(raw)
         let result = FamilyBetaSession(identity: identity, workspace: workspace, cloud: cloud, transport: transport, session: stored)
         try await result.inspect()
+        guard let id = auth.user?.id, let account = UUID(uuidString: id) else { throw NestCloudError.unauthorized }
+        result.expenseModel = ExpenseDemoModel(familySession: result, family: family, account: account)
         return result
     }
 
@@ -54,10 +58,12 @@ final class FamilyBetaSession: ObservableObject {
     }
     private func checkScope() async throws -> UUID {
         guard !closed, let family = identity.familyID else { throw NestCloudError.unauthorized }
+        guard !checkingScope else { throw NestCloudError.invalidResponse }
+        checkingScope = true; defer { checkingScope = false }
         if session.needsRefresh() {
             do {
                 let next = try await cloud.refresh(refreshToken: session.session.refreshToken)
-                guard identity.matchesRenewal(next) else { await close(); throw NestCloudError.sessionRejected }
+                guard !closed, identity.matchesRenewal(next) else { await close(); throw NestCloudError.sessionRejected }
                 session = .init(session: next)
                 try await transport.installRenewedSession(session)
             } catch NestCloudError.sessionRejected {
@@ -66,7 +72,7 @@ final class FamilyBetaSession: ObservableObject {
             }
         }
         do {
-            guard try await cloud.familyScope(token: session.session.accessToken) == family else {
+            guard try await cloud.familyScope(token: session.session.accessToken) == family, !closed else {
                 await close(); throw NestCloudError.unauthorized
             }
         } catch NestCloudError.unauthorized {
@@ -101,8 +107,29 @@ final class FamilyBetaSession: ObservableObject {
         status = remote ? "Сохранена серверная версия." : "Локальная версия ожидает явной отправки."
         return next
     }
+    private func expenseTransport(family: UUID) async throws -> NestExpenseRPCTransport {
+        let scope = try await checkScope()
+        guard !closed, scope == family, let id = session.session.user?.id,
+              let account = UUID(uuidString: id) else { throw NestCloudError.unauthorized }
+        return try NestExpenseRPCTransport(project: URL(string: "https://hpwdogwajcpoirekmnep.supabase.co")!,
+            publicKey: "sb_publishable_qtMC2CVMVtwSKCcNj1IeZA_CuLflDeF", family: scope, account: account, session: session.session)
+    }
+    func read(family: UUID) async throws -> NestExpenseCloudSnapshot {
+        let rpc = try await expenseTransport(family: family)
+        let snapshot = try await rpc.read(family: family)
+        guard !closed else { throw NestCloudError.sessionRejected }
+        return snapshot
+    }
+    func write(_ request: NestExpenseCloudWrite) async throws -> NestExpenseCloudReply {
+        let rpc = try await expenseTransport(family: request.family)
+        let reply = try await rpc.write(request)
+        guard !closed else { throw NestCloudError.sessionRejected }
+        return reply
+    }
     func close() async {
         closed = true
+        await expenseModel?.closeConnection()
+        expenseModel = nil
         await transport.invalidate()
     }
 }
@@ -117,20 +144,29 @@ struct FamilyBetaGate: View {
     @State private var error: String?
     var body: some View {
         if let account {
+            #if os(iOS)
             ModernDashboardFixture(family: account, exit: {
                 Task { await account.close(); self.account = nil; exit() }
             })
+            #elseif os(macOS)
+            MacDashboard(family: account, exit: {
+                Task { await account.close(); self.account = nil; exit() }
+            })
+            #endif
         } else {
             NavigationStack {
                 Form {
-                    Section("Семейная бета") {
-                        Label("Реальные данные", systemImage: "exclamationmark.shield")
-                        Text("Вход и обновление только читают облако. Редактирование сохраняется в отдельную локальную очередь. Отправка в семейную базу — исключительно после подтверждения в настройках. Для проверки создавайте отдельные тестовые задачи.").font(.footnote)
+                    Section("Семейный аккаунт") {
+                        Text("Задачи и расходы синхронизируются с семейной базой. Изменения сохраняются локально, даже если связь временно пропадает.").font(.footnote)
                     }
                     Section("Вход") {
+                        #if os(iOS)
                         TextField("Email", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        #else
+                        TextField("Email", text: $email)
+                        #endif
                         SecureField("Пароль", text: $password)
-                        Button("Загрузить семейную копию") {
+                        Button("Войти в NEST") {
                             let pass = password; password = ""; busy = true; error = nil
                             Task {
                                 defer { busy = false }
@@ -141,8 +177,7 @@ struct FamilyBetaGate: View {
                         if busy { ProgressView() }
                         if let error { Text(error).foregroundStyle(.red) }
                     }
-                    Button("К тестам") { exit() }.disabled(busy)
-                }.navigationTitle("NEST · Бета")
+                }.navigationTitle("NEST")
             }
         }
     }
