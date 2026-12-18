@@ -61,16 +61,6 @@ struct ModernDashboardFixture: View {
                 .tabItem { Label("День", systemImage: "sun.max") }.tag(0)
             NavigationStack { calendar }
                 .tabItem { Label("Календарь", systemImage: "calendar") }.tag(1)
-            if family != nil {
-                NavigationStack { backlog }
-                    .tabItem { Label("Без срока", systemImage: "tray") }.tag(2)
-            }
-            NavigationStack {
-                FixtureListsView(rows: rows, busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 })
-                    .toolbarBackground(NestTheme.background, for: .navigationBar)
-                    .toolbarBackground(.visible, for: .navigationBar)
-                    .toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
-            }.tabItem { Label("Списки", systemImage: "list.bullet") }.tag(4)
             NavigationStack {
                 if family == nil {
                     ExpenseDemoScreen(quickAddRequest: $quickExpenseRequest, quickEntryActive: tab == 5)
@@ -80,6 +70,12 @@ struct ModernDashboardFixture: View {
                     Text("Сеанс завершён. Войдите снова.")
                 }
             }.tabItem { Label("Расходы", systemImage: "wallet.bifold") }.tag(5)
+            NavigationStack {
+                FixtureListsView(rows: rows, busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 })
+                    .toolbarBackground(NestTheme.background, for: .navigationBar)
+                    .toolbarBackground(.visible, for: .navigationBar)
+                    .toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
+            }.tabItem { Label("Списки", systemImage: "list.bullet") }.tag(4)
             NavigationStack {
                 settings
                     .toolbarBackground(NestTheme.background, for: .navigationBar)
@@ -232,18 +228,16 @@ struct ModernDashboardFixture: View {
             VStack(alignment: .leading, spacing: 20) {
                 dateStrip
                 familyFilter
-                if family == nil {
-                    NavigationLink {
-                        backlog
-                    } label: {
-                        HStack {
-                            Label("Без срока", systemImage: "tray")
-                            Spacer()
-                            Text("\(undated.count)").monospacedDigit().foregroundStyle(.secondary)
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                        }.padding(10).background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 14))
-                    }.buttonStyle(.plain)
-                }
+                NavigationLink {
+                    backlog
+                } label: {
+                    HStack {
+                        Label("Без срока", systemImage: "tray")
+                        Spacer()
+                        Text("\(undated.count)").monospacedDigit().foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    }.padding(10).background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                }.buttonStyle(.plain)
                 summary
                 if ready { dayContent }
                 notice
