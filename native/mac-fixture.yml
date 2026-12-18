@@ -23,6 +23,7 @@ targets:
       - App/FamilyBetaGate.swift
       - App/ExpensePlatform.swift
       - App/NestTheme.swift
+      - App/FixtureListsView.swift
       - App/ExpenseDemoScreen.swift
       - App/ExpenseDemoEditors.swift
       - App/ExpenseDemoCorrections.swift
