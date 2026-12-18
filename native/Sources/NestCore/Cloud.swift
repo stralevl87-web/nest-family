@@ -36,11 +36,46 @@ public struct NestStoredSession: Codable, Sendable {
     public let expiresAt: Date
     // Optional for compatibility with the preceding Keychain format.
     public let cacheScope: UUID?
+    // Only recorded after the server confirms the family for this account.
+    // Optional fields preserve compatibility with existing Keychain sessions.
+    public let verifiedFamilyID: UUID?
+    public let familyVerifiedAt: Date?
+
     public init(session: NestSession, receivedAt: Date = Date(), cacheScope: UUID = UUID()) {
         self.session = session
         self.cacheScope = cacheScope
         self.expiresAt = receivedAt.addingTimeInterval(Double(session.expiresIn))
+        verifiedFamilyID = nil; familyVerifiedAt = nil
     }
+
+    private init(session: NestSession, expiresAt: Date, cacheScope: UUID?,
+                 verifiedFamilyID: UUID?, familyVerifiedAt: Date?) {
+        self.session = session; self.expiresAt = expiresAt; self.cacheScope = cacheScope
+        self.verifiedFamilyID = verifiedFamilyID; self.familyVerifiedAt = familyVerifiedAt
+    }
+
+    public func markingVerifiedFamily(_ id: UUID, now: Date = Date()) -> Self {
+        Self(session: session, expiresAt: expiresAt, cacheScope: cacheScope,
+             verifiedFamilyID: id, familyVerifiedAt: now)
+    }
+
+    public func renewed(with next: NestSession, now: Date = Date()) throws -> Self {
+        guard next.valid, let old = session.user.flatMap({ UUID(uuidString: $0.id) }),
+              next.user.flatMap({ UUID(uuidString: $0.id) }) == old
+        else { throw NestCloudError.sessionRejected }
+        return Self(session: next, expiresAt: now.addingTimeInterval(Double(next.expiresIn)),
+                    cacheScope: cacheScope, verifiedFamilyID: verifiedFamilyID, familyVerifiedAt: familyVerifiedAt)
+    }
+
+    /// Local-only access for a bounded period after a verified online login.
+    /// All network requests still require a fresh server membership check.
+    public func offlineFamily(now: Date = Date()) -> UUID? {
+        guard session.valid, session.user.flatMap({ UUID(uuidString: $0.id) }) != nil,
+              let familyVerifiedAt, let verifiedFamilyID else { return nil }
+        let age = now.timeIntervalSince(familyVerifiedAt)
+        return age.isFinite && age >= 0 && age <= 7 * 24 * 3600 ? verifiedFamilyID : nil
+    }
+
     public func needsRefresh(now: Date = Date()) -> Bool {
         expiresAt.timeIntervalSince(now) <= 60
     }
