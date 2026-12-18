@@ -66,8 +66,16 @@ public enum NestCalendar {
         default: return false
         }
     }
+    public static func matchesOwner(_ group: String, filter: String) -> Bool {
+        switch filter {
+        case "all": return true
+        case "a+g": return group == "a" || group == "g"
+        case "d+g": return group == "d" || group == "g"
+        default: return group == filter
+        }
+    }
     public static func agenda(_ rows: [NestRow], day: String, owner: String = "all", calendar c: Calendar = calendar()) -> [NestOccurrence] {
-        rows.filter { $0.valid && ["task","event"].contains($0.data.type) && (owner == "all" || $0.data.group == owner) && occurs($0.data, on: day, calendar: c) }
+        rows.filter { $0.valid && ["task","event"].contains($0.data.type) && matchesOwner($0.data.group, filter: owner) && occurs($0.data, on: day, calendar: c) }
             .map { NestOccurrence(row: $0, day: day) }
             .sorted { precedes($0.row, completed: $0.row.data.type == "task" && $0.completed, $1.row, otherCompleted: $1.row.data.type == "task" && $1.completed) }
     }
