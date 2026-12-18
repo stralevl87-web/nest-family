@@ -193,7 +193,9 @@ final class ExpenseLedgerTests: XCTestCase {
         do {
             try await other.restoreEmpty(backup)
             XCTFail("Nonempty ledger overwritten")
-        } catch {}
+        } catch NestExpenseLedgerError.restoreConflict {
+            // Expected protective rejection, not a generic storage error.
+        } catch { XCTFail("Unexpected restore error: \(error)") }
         do {
             try await other.restoreEmpty(Data("invalid".utf8))
             XCTFail("Invalid file accepted")
