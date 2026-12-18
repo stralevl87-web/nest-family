@@ -82,7 +82,7 @@ struct MacDashboard: View {
                 }
             } else if page == "lists" {
                 NavigationStack {
-                    FixtureListsView(rows: NestFamilySpaces.lists(in: nil, rows: rows), busy: busy || workspace == nil, create: createList, update: updateList, remove: { deleting = $0 }, linkedRows: rows, schedule: scheduleEntry, saveDetails: saveListDetails)
+                    FixtureListsView(rows: NestFamilySpaces.lists(in: nil, rows: rows), busy: busy || workspace == nil, create: createList, update: updateList, remove: { deleting = $0 }, linkedRows: rows, schedule: scheduleEntry, saveDetails: saveListDetails, attachmentFamily: family)
                 }
             } else if page == "settings" {
                 settingsDetail
@@ -117,7 +117,7 @@ struct MacDashboard: View {
         } message: { row in Text(row.record.row.data.title) }
         .sheet(item: $selectedSpace) { space in
             FamilySpaceFolderView(space: space, rows: rows, busy: busy || workspace == nil,
-                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry, restTimer: family.restTimer,
+                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry, restTimer: family.restTimer, attachmentFamily: family,
                 deleteRecord: deleteSpaceRecord)
         }
         .sheet(item: $renaming) { row in
