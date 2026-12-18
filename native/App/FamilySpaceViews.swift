@@ -8,8 +8,7 @@ struct FamilySpaceStrip: View {
             ForEach(NestFamilySpaces.spaces) { space in
                 Button { open(space) } label: {
                     VStack(spacing: 5) {
-                        NestFolderGlyph(icon: space.id == "g" ? "house.fill" : "person.crop.circle.fill",
-                                        style: .family(space.id), size: 32)
+                        NestFamilyGlyph(member: space.id, size: 32)
                         Text(space.title).font(.caption.weight(.medium))
                             .foregroundStyle(Color.primary)
                             .lineLimit(1).minimumScaleFactor(0.75)
@@ -66,8 +65,7 @@ struct FamilySpaceFolderView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 12) {
-                        NestFolderGlyph(icon: space.id == "g" ? "house.fill" : "person.crop.circle.fill",
-                                        style: .family(space.id), size: 50)
+                        NestFamilyGlyph(member: space.id, size: 50)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(space.title).font(.title2.bold())
                             Text("Семейная папка").font(.caption).foregroundStyle(.secondary)
