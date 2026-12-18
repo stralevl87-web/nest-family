@@ -76,7 +76,7 @@ struct ModernDashboardFixture: View {
                 }
             }.tabItem { Label("Расходы", systemImage: "wallet.bifold") }.tag(5)
             NavigationStack {
-                FixtureListsView(rows: NestFamilySpaces.lists(in: nil, rows: rows), busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 }, linkedRows: rows, schedule: scheduleEntry, saveDetails: saveListDetails)
+                FixtureListsView(rows: NestFamilySpaces.lists(in: nil, rows: rows), busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 }, linkedRows: rows, schedule: scheduleEntry, saveDetails: saveListDetails, attachmentFamily: family)
                     .toolbarBackground(NestTheme.background, for: .navigationBar)
                     .toolbarBackground(.visible, for: .navigationBar)
                     .toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
@@ -139,7 +139,7 @@ struct ModernDashboardFixture: View {
         }
         .sheet(item: $selectedSpace) { space in
             FamilySpaceFolderView(space: space, rows: rows, busy: busy || !ready,
-                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry, restTimer: family?.restTimer,
+                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry, restTimer: family?.restTimer, attachmentFamily: family,
                 deleteRecord: { try await setDeleted($0, deleted: true) })
         }
         .sheet(item: $listEditing) { record in
