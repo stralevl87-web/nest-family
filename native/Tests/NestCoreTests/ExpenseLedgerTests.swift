@@ -131,4 +131,77 @@ final class ExpenseLedgerTests: XCTestCase {
         let state = await store.snapshot()
         XCTAssertEqual(state.active.map(\.day).sorted(), ["2026-12-07","2026-12-14","2026-12-28"])
     }
+
+    func testCategoryRenameArchiveKeepsHistoricalIdentity() async throws {
+        let path = root()
+        defer { try? FileManager.default.removeItem(at: path) }
+        let store = try NestExpenseStore(root: path)
+        let purchase = try NestExpense(day: "2026-12-01", minor: 1000, currency: "BYN", category: "food")
+        try await store.add(purchase)
+        try await store.refund(purchase.id, minor: 300, day: "2026-12-02")
+        try await store.setCategory(NestExpenseCategory(id: "food", name: "  Продукты семьи  "))
+        try await store.setCategory(NestExpenseCategory(id: "food", name: "Продукты семьи", archived: true))
+        let reopened = try NestExpenseStore(root: path)
+        let snapshot = await reopened.snapshot()
+        XCTAssertEqual(snapshot.categoryOverrides?.count, 1)
+        XCTAssertEqual(snapshot.categoryOverride("food")?.name, "Продукты семьи")
+        XCTAssertEqual(snapshot.categoryOverride("food")?.archived, true)
+        XCTAssertEqual(snapshot.active.map(\.category), ["food","food"])
+        XCTAssertEqual(snapshot.active.last?.refundOf, purchase.id)
+        XCTAssertThrowsError(try NestExpenseCategory(id: "food", name: "  "))
+    }
+
+    func testDefaultBudgetRevisionsDoNotChangePastMonths() async throws {
+        let path = root()
+        defer { try? FileManager.default.removeItem(at: path) }
+        let store = try NestExpenseStore(root: path)
+        try await store.setBudget(NestExpenseBudget(currency: "BYN", limit: 300000))
+        try await store.setBudget(NestExpenseBudget(currency: "BYN", limit: 500000, effectiveFrom: "2026-12"))
+        try await store.setBudget(NestExpenseBudget(month: "2027-01", currency: "BYN", limit: 450000))
+        try await store.setBudget(NestExpenseBudget(currency: "BYN", limit: nil, effectiveFrom: "2027-02"))
+        let snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.budget(month: "2026-11", currency: "BYN"), 300000)
+        XCTAssertEqual(snapshot.budget(month: "2026-12", currency: "BYN"), 500000)
+        XCTAssertEqual(snapshot.budget(month: "2027-01", currency: "BYN"), 450000)
+        XCTAssertNil(snapshot.budget(month: "2027-02", currency: "BYN"))
+        let reopened = try NestExpenseStore(root: path)
+        let persisted = await reopened.snapshot()
+        XCTAssertEqual(persisted, snapshot)
+    }
+
+    func testBackupRestoreEmptyIdempotentAndRejectsExistingData() async throws {
+        let source = root(), target = root(), occupied = root()
+        defer {
+            for path in [source, target, occupied] { try? FileManager.default.removeItem(at: path) }
+        }
+        let original = try NestExpenseStore(root: source)
+        let purchase = try NestExpense(day: "2026-12-01", minor: 1000, currency: "BYN", category: "food")
+        try await original.add(purchase)
+        try await original.setFavorite(purchase.id, enabled: true)
+        try await original.addRule(rule())
+        try await original.setCategory(NestExpenseCategory(id: "food", name: "Еда"))
+        let backup = try await original.backup()
+        let expected = await original.snapshot()
+        let restored = try NestExpenseStore(root: target)
+        try await restored.restoreEmpty(backup)
+        try await restored.restoreEmpty(backup)
+        let actual = await restored.snapshot()
+        XCTAssertEqual(actual, expected)
+        let other = try NestExpenseStore(root: occupied)
+        try await other.add(NestExpense(day: "2026-12-02", minor: 200, currency: "BYN", category: "other"))
+        let before = await other.snapshot()
+        do {
+            try await other.restoreEmpty(backup)
+            XCTFail("Nonempty ledger overwritten")
+        } catch {}
+        do {
+            try await other.restoreEmpty(Data("invalid".utf8))
+            XCTFail("Invalid file accepted")
+        } catch {}
+        let after = await other.snapshot()
+        XCTAssertEqual(before, after)
+        let reopened = try NestExpenseStore(root: target)
+        let persisted = await reopened.snapshot()
+        XCTAssertEqual(persisted, expected)
+    }
 }
