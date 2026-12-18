@@ -271,6 +271,16 @@ struct FamilyBetaGate: View {
     private func restoreOnce(force: Bool = false) async {
         guard !busy, account == nil, force || !attemptedRestore else { return }
         attemptedRestore = true; busy = true; error = nil
+        #if os(iOS)
+        if !UserDefaults.standard.bool(forKey: "nest.cleanStart.widgets.v2") {
+            let shared = UserDefaults(suiteName: WidgetSnapshot.group)
+            shared?.removeObject(forKey: WidgetSnapshot.storageKey)
+            shared?.removeObject(forKey: "nest-demo-widget-summary-v1")
+            shared?.removeObject(forKey: "nest-demo-workspace-enabled-v1")
+            UserDefaults.standard.set(true, forKey: "nest.cleanStart.widgets.v2")
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        #endif
         defer { busy = false }
         do { account = try await FamilyBetaSession.restoreSession() }
         catch { self.error = error.localizedDescription }
