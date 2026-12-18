@@ -1,4 +1,4 @@
-#if DEBUG || NEST_FAMILY
+#if DEBUG
 import Foundation
 import Combine
 import WatchConnectivity
