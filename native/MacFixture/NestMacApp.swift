@@ -31,6 +31,7 @@ struct MacDashboard: View {
     @State private var important = false
     @State private var query = ""
     @State private var busy = false
+    @State private var syncCadence = NestSyncCadence()
     @State private var error: String?
     @State private var deleting: NestVisibleRecord?
     @State private var renaming: NestVisibleRecord?
@@ -107,8 +108,14 @@ struct MacDashboard: View {
         .task {
             await start()
             while !Task.isCancelled {
-                do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
-                if phase == .active, page != "expenses", deleting == nil, renaming == nil { await exchange() }
+                await autoSyncTick()
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+            }
+        }
+        .onChange(of: phase) { _, value in
+            if value == .active {
+                syncCadence.wake()
+                if workspace == nil { Task { await start() } }
             }
         }
         .confirmationDialog("Переместить в корзину?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { row in
@@ -328,11 +335,28 @@ struct MacDashboard: View {
             if !family.dayProfile.isEmpty { newOwner = family.dayProfile }
         } catch { self.error = error.localizedDescription }
     }
+    private func autoSyncTick() async {
+        let permitted = !busy && workspace != nil && !family.closed && phase == .active &&
+            page != "expenses" && deleting == nil && renaming == nil && family.conflict == nil
+        if syncCadence.shouldRun(now: Date(), online: family.networkAvailable, pending: family.pending > 0, permitted: permitted) {
+            await exchange()
+        }
+    }
+
     private func exchange() async {
         guard !busy, workspace != nil, !family.closed else { return }
         busy = true; defer { busy = false }
-        do { rows = try await family.sync(); error = nil }
-        catch { self.error = error.localizedDescription; if family.closed { rows = []; workspace = nil } }
+        do {
+            rows = try await family.sync()
+            error = nil
+            syncCadence.completed(now: Date(), success: true)
+        } catch {
+            syncCadence.completed(now: Date(), success: false)
+            self.error = error.localizedDescription
+            if family.closed { rows = []; workspace = nil }
+            else if let current = try? await family.workspace.restore() { rows = current }
+            try? await family.inspect()
+        }
     }
     private func resolve(_ conflict: NestStoredConflict, remote: Bool) {
         guard !busy else { return }
