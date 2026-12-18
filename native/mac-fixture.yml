@@ -25,6 +25,7 @@ targets:
       - App/NestTheme.swift
       - App/FixtureListsView.swift
       - App/FamilySpaceViews.swift
+      - App/FamilyMonthCalendar.swift
       - App/UpcomingAgendaView.swift
       - App/ExpenseDemoScreen.swift
       - App/ExpenseDemoEditors.swift
