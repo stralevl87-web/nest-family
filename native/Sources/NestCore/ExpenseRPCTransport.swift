@@ -58,6 +58,28 @@ public actor NestExpenseRPCTransport: NestExpenseCloudTransport {
         guard data.count <= 40_000_000 else { throw NestExpenseLedgerError.sizeLimit }
         return data
     }
+    public func readCategoryLayouts() async throws -> [NestCategoryLayout] {
+        let data = try await rpc("nest_category_layout_read_v1", body: JSONEncoder().encode(["p_family": family]))
+        let values = try JSONDecoder().decode([NestCategoryLayout].self, from: data)
+        guard Set(values.map(\.space)).count == values.count else { throw NestCloudError.duplicateIDs }
+        for value in values { try value.validate() }
+        return values
+    }
+
+    public func writeCategoryLayout(_ layout: NestCategoryLayout) async throws -> NestCategoryLayout {
+        try layout.validate()
+        guard layout.revision < Int.max else { throw NestCloudError.invalidResponse }
+        let categories = try JSONSerialization.jsonObject(with: JSONEncoder().encode(layout.categories))
+        let body = try JSONSerialization.data(withJSONObject: [
+            "p_family": family.uuidString.lowercased(), "p_space": layout.space,
+            "p_base": layout.revision, "p_categories": categories
+        ])
+        let data = try await rpc("nest_category_layout_write_v1", body: body)
+        let revision = try JSONDecoder().decode(Int.self, from: data)
+        guard revision == layout.revision + 1 else { throw NestCloudError.invalidResponse }
+        return NestCategoryLayout(space: layout.space, revision: revision, categories: layout.categories)
+    }
+
     public func readAvailability() async throws -> [NestAvailabilityRecord] {
         let body = try JSONEncoder().encode(["p_family": family])
         let data = try await rpc("nest_availability_read_v1", body: body)
