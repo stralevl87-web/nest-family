@@ -31,6 +31,7 @@ struct FamilySpaceFolderView: View {
     let create: (String, String?, NestSpaceLocation?) async throws -> Void
     let update: (NestVisibleRecord, String?, Bool?) async throws -> Void
     let saveDetails: (NestVisibleRecord, NestListDetails) async throws -> Void
+    let schedule: (NestVisibleRecord, String, String, String) async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var selectedCategory: NestSpaceCategory?
     @State private var deleting: NestVisibleRecord?
@@ -66,7 +67,7 @@ struct FamilySpaceFolderView: View {
                     busy: busy,
                     create: { title, parent in try await create(title, parent, parent == nil ? location : nil) },
                     update: update, remove: { deleting = $0 },
-                    heading: category.title, saveDetails: saveDetails
+                    heading: category.title, linkedRows: rows, defaultAssignee: ["a","d"].contains(space.id) ? space.id : "g", schedule: schedule, saveDetails: saveDetails
                 )
             }
             .toolbar {
