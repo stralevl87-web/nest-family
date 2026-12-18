@@ -6,26 +6,20 @@ private actor DelayedWorkspaceServer: NestWorkspaceTransport {
     private var records: [String: (revision: Int, payload: Data)] = [:]
     private var paused = false
     private var waiting = false
-    private var gate: CheckedContinuation<Void, Never>?
-    private var observers: [CheckedContinuation<Void, Never>] = []
-
     func delayNextSend() { paused = true }
-    func waitForSend() async {
-        if waiting { return }
-        await withCheckedContinuation { observers.append($0) }
+    func waitForSend() async throws {
+        for _ in 0..<500 {
+            if waiting { return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        throw URLError(.timedOut)
     }
-    func release() { gate?.resume(); gate = nil }
+    func release() { paused = false }
     func send(_ request: NestWriteRequest) async throws -> Data {
         if paused {
-            paused = false
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                gate = continuation
-                waiting = true
-                let current = observers
-                observers.removeAll()
-                for observer in current { observer.resume() }
-            }
-            waiting = false
+            waiting = true
+            defer { waiting = false }
+            while paused { try await Task.sleep(nanoseconds: 10_000_000) }
         }
         let previous = records[request.id]
         guard (previous?.revision ?? 0) == request.base else {
@@ -67,8 +61,8 @@ final class NonblockingSyncTests: XCTestCase {
         let selected = try XCTUnwrap(original.first)
         await server.delayNextSend()
         let cycle = Task { try await workspace.syncCycle() }
-        await server.waitForSend()
         do {
+            try await server.waitForSend()
             let edited = try await workspace.saveEdit(of: selected, title: "Latest", notes: "Preserved")
             XCTAssertEqual(edited.first?.record.row.data.title, "Latest")
             let added = try await workspace.createList(title: "Other list")
@@ -76,6 +70,7 @@ final class NonblockingSyncTests: XCTestCase {
             let local = try await workspace.restore()
             XCTAssertEqual(local.first(where: { $0.id == selected.id })?.record.row.data.title, "Latest")
         } catch {
+            cycle.cancel()
             await server.release()
             _ = try? await cycle.value
             throw error
