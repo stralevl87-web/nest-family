@@ -62,7 +62,7 @@ struct FamilyAvailabilityPanel: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(b.displayTitle(for: family.identity.userID)).font(.subheadline.weight(.medium))
+                                Text(b.title).font(.subheadline.weight(.medium))
                                 Text(label(b.ownerID) + " · " + NestBusyBlock.timeLabel(b.startMinute) + "–" + NestBusyBlock.timeLabel(b.endMinute))
                                     .font(.caption).foregroundStyle(.secondary)
                                 if all { Text(b.firstDay + (b.weekdays.isEmpty ? "" : " · еженедельно")).font(.caption).foregroundStyle(.secondary) }
@@ -76,9 +76,6 @@ struct FamilyAvailabilityPanel: View {
                                     Image(systemName: "trash").frame(minWidth: 36, minHeight: 38)
                                 }.buttonStyle(.plain).accessibilityLabel("Удалить период")
                             }
-                        }
-                        if b.visibility == .busy && b.ownerID == family.identity.userID {
-                            Label("Семье видно только время", systemImage: "eye.slash").font(.caption).foregroundStyle(.secondary)
                         }
                         if daily.contains(where: { $0.id != record.id && b.overlaps($0.block, on: day) }) {
                             Label("Пересечение времени", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
@@ -127,7 +124,7 @@ struct FamilyAvailabilityPanel: View {
         loading = true; defer { loading = false }
         do { records = try await family.readAvailability(); loaded = true; error = nil }
         catch {
-            // Do not display cached full titles after access/visibility could have changed.
+            // Do not display cached full titles after family access could have changed.
             records = []; loaded = false
             self.error = "Расписание пока недоступно. Проверьте связь."
         }
@@ -212,13 +209,6 @@ private struct AvailabilityEditor: View {
                         if limit { DatePicker("До", selection: $until, displayedComponents: .date) }
                         if !block.excludedDays.isEmpty { Text("Исключений: \(block.excludedDays.count)").font(.caption) }
                     }
-                }
-                Section("Видимость для семьи") {
-                    Picker("Показывать", selection: $block.visibility) {
-                        Text("Полностью").tag(NestBusyVisibility.full)
-                        Text("Только занятость").tag(NestBusyVisibility.busy)
-                    }
-                    Text(block.visibility == .full ? "Семья увидит название и время." : "Семья увидит только время, без названия.").font(.caption)
                 }
                 if let next = candidate, existing.contains(where: { $0.id != next.id && next.overlaps($0, on: next.firstDay) }) {
                     Label("В первый день есть пересечение с другим периодом.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
