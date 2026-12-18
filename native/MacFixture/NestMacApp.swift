@@ -33,6 +33,7 @@ struct MacDashboard: View {
     @State private var busy = false
     @State private var error: String?
     @State private var deleting: NestVisibleRecord?
+    @State private var renaming: NestVisibleRecord?
     @AppStorage("nest.mac.fixture.appearance") private var appearance = 0
 
     private let names = ["a":"Алексей","d":"Диана","g":"Общие","all":"Все"]
@@ -57,13 +58,18 @@ struct MacDashboard: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $page) {
-                Label("Мой день", systemImage: "sun.max").tag("today")
-                Label("Без срока", systemImage: "tray").tag("undated")
-                Label("Поиск", systemImage: "magnifyingglass").tag("search")
-                Label("Корзина", systemImage: "trash").tag("trash")
-                #if DEBUG || NEST_FAMILY
-                Label("Расходы", systemImage: "wallet.bifold").tag("expenses")
-                #endif
+                Section("Семья") {
+                    Label("День", systemImage: "sun.max").tag("today")
+                    Label("Календарь", systemImage: "calendar").tag("calendar")
+                    Label("Расходы", systemImage: "wallet.bifold").tag("expenses")
+                    Label("Списки", systemImage: "list.bullet").tag("lists")
+                    Label("Настройки", systemImage: "gearshape").tag("settings")
+                }
+                Section("Дополнительно") {
+                    Label("Без срока", systemImage: "tray").tag("undated")
+                    Label("Поиск", systemImage: "magnifyingglass").tag("search")
+                    Label("Корзина", systemImage: "trash").tag("trash")
+                }
             }.navigationTitle("NEST")
                 .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
         } detail: {
@@ -73,6 +79,12 @@ struct MacDashboard: View {
                     if let model = family.expenseModel { ExpenseDemoScreen(model: model) }
                     else { Text("Сеанс завершён. Войдите снова.") }
                 }
+            } else if page == "lists" {
+                NavigationStack {
+                    FixtureListsView(rows: rows, busy: busy || workspace == nil, create: createList, update: updateList, remove: { deleting = $0 })
+                }
+            } else if page == "settings" {
+                settingsDetail
             } else {
                 taskDetail
             }
@@ -95,18 +107,72 @@ struct MacDashboard: View {
             await start()
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
-                if phase == .active, page != "expenses", deleting == nil { await exchange() }
+                if phase == .active, page != "expenses", deleting == nil, renaming == nil { await exchange() }
             }
         }
         .confirmationDialog("Переместить в корзину?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { row in
             Button("В корзину", role: .destructive) { perform { try await $0.setDeleted(of: row, deleted: true) } }
             Button("Отмена", role: .cancel) {}
         } message: { row in Text(row.record.row.data.title) }
+        .sheet(item: $renaming) { row in
+            FixtureRenameView(initial: row.record.row.data.title) { value in
+                try await renameRecord(row, title: value)
+            }.frame(minWidth: 360, minHeight: 200)
+        }
     }
+
+    private var settingsDetail: some View {
+        Form {
+            Section("Оформление") {
+                Picker("Тема", selection: $appearance) {
+                    Text("Системная").tag(0)
+                    Text("Светлая").tag(1)
+                    Text("Тёмная").tag(2)
+                }
+            }
+            Section("Семейная база") {
+                Text(family.status)
+                Button("Синхронизировать") { Task { await exchange() } }.disabled(busy || family.closed)
+                if let error { Text(error).foregroundStyle(.red) }
+                if family.persistenceWarning { Text("После перезапуска может потребоваться повторный вход.") }
+                if let conflict = family.conflict {
+                    Text("Конфликт записи — выберите версию")
+                    Text(String(decoding: (conflict.stagedDraft ?? conflict.operation).payload, as: UTF8.self)).textSelection(.enabled)
+                    Text(String(decoding: conflict.rawResponse, as: UTF8.self)).textSelection(.enabled)
+                    Button("Оставить серверную") { resolve(conflict, remote: true) }.disabled(busy)
+                    Button("Оставить локальную") { resolve(conflict, remote: false) }.disabled(busy)
+                }
+                Button("Выйти", action: exit).disabled(busy)
+            }
+        }.formStyle(.grouped).padding(20)
+    }
+
+    private func createList(_ title: String, _ parent: String?) async throws {
+        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        busy = true; defer { busy = false }
+        rows = try await family.access { try await $0.createList(title: title, parent: parent) }
+    }
+
+    private func updateList(_ record: NestVisibleRecord, _ title: String?, _ done: Bool?) async throws {
+        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        busy = true; defer { busy = false }
+        rows = try await family.access { try await $0.saveList(of: record, title: title, done: done) }
+    }
+
+    private func renameRecord(_ record: NestVisibleRecord, title: String) async throws {
+        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        busy = true; defer { busy = false }
+        rows = try await family.access { active in
+            var fields = try NestTaskFields(record: record.record)
+            fields.title = title
+            return try await active.saveFields(of: record, fields: fields)
+        }
+    }
+
     private var taskDetail: some View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text(page == "trash" ? "Корзина" : page == "search" ? "Поиск" : page == "undated" ? "Без срока" : "Мой день")
+                    Text(page == "trash" ? "Корзина" : page == "search" ? "Поиск" : page == "undated" ? "Без срока" : page == "calendar" ? "Календарь" : "День")
                         .font(.largeTitle.bold())
                     Spacer()
                     if busy { ProgressView().controlSize(.small) }
@@ -121,7 +187,10 @@ struct MacDashboard: View {
                         }
                     }
                 }
-                if page == "today" || page == "undated" {
+                if page == "calendar" {
+                    DatePicker("Дата", selection: $day, displayedComponents: .date).datePickerStyle(.graphical)
+                }
+                if page == "today" || page == "undated" || page == "calendar" {
                     HStack {
                         TextField("Новая задача", text: $title)
                             .onSubmit { add() }
@@ -158,6 +227,10 @@ struct MacDashboard: View {
                                     }
                                 } label: { Image(systemName: item.isImportant ? "flag.fill" : "flag").foregroundStyle(item.isImportant ? Color.orange : Color.secondary) }
                                 .buttonStyle(.borderless).disabled(busy).help(item.isImportant ? "Снять важность" : "Отметить важным")
+                            }
+                            if page != "trash" && (item.type == "task" || item.type == "event") {
+                                Button { renaming = row } label: { Image(systemName: "pencil") }
+                                    .buttonStyle(.borderless).disabled(busy).help("Переименовать")
                             }
                             if page == "trash" {
                                 Button("Восстановить") { perform { try await $0.setDeleted(of: row, deleted: false) } }.disabled(busy)
