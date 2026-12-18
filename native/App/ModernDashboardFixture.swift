@@ -71,7 +71,7 @@ struct ModernDashboardFixture: View {
                 }
             }.tabItem { Label("Расходы", systemImage: "wallet.bifold") }.tag(5)
             NavigationStack {
-                FixtureListsView(rows: NestFamilySpaces.lists(in: nil, rows: rows), busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 }, saveDetails: saveListDetails)
+                FixtureListsView(rows: NestFamilySpaces.lists(in: nil, rows: rows), busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 }, linkedRows: rows, schedule: scheduleEntry, saveDetails: saveListDetails)
                     .toolbarBackground(NestTheme.background, for: .navigationBar)
                     .toolbarBackground(.visible, for: .navigationBar)
                     .toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
@@ -134,7 +134,7 @@ struct ModernDashboardFixture: View {
         }
         .sheet(item: $selectedSpace) { space in
             FamilySpaceFolderView(space: space, rows: rows, busy: busy || !ready,
-                create: createSpaceList, update: updateList, saveDetails: saveListDetails,
+                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry,
                 deleteRecord: { try await setDeleted($0, deleted: true) })
         }
         .sheet(item: $listEditing) { record in
@@ -644,6 +644,12 @@ struct ModernDashboardFixture: View {
         guard !busy, ready else { throw NestCloudError.invalidResponse }
         busy = true; defer { busy = false }
         rows = try await access { try await $0.saveListDetails(of: record, details: details) }
+    }
+
+    private func scheduleEntry(_ entry: NestVisibleRecord, _ owner: String, _ day: String, _ time: String) async throws {
+        guard !busy, ready else { throw NestCloudError.invalidResponse }
+        busy = true; defer { busy = false }
+        rows = try await access { try await $0.scheduleEntry(entry, owner: owner, day: day, time: time) }
     }
 
     private func updateList(_ record: NestVisibleRecord, _ title: String?, _ done: Bool?) async throws {
