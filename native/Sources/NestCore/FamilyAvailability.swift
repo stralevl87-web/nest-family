@@ -1,11 +1,6 @@
 import Foundation
 
-public enum NestBusyVisibility: String, Codable, CaseIterable, Sendable {
-    case full, busy
-}
-
-/// Canonical schedule value. All blocks are shared; busy-only titles are
-/// redacted by the server for another account, not just hidden by the UI.
+/// Canonical schedule value. All family members see the same title and time.
 public struct NestBusyBlock: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public let ownerID: UUID
@@ -16,16 +11,15 @@ public struct NestBusyBlock: Codable, Equatable, Identifiable, Sendable {
     public var weekdays: [Int]
     public var repeatUntil: String?
     public var excludedDays: [String]
-    public var visibility: NestBusyVisibility
 
     public init(id: UUID = UUID(), ownerID: UUID, title: String,
                 firstDay: String, startMinute: Int, endMinute: Int,
                 weekdays: [Int] = [], repeatUntil: String? = nil,
-                excludedDays: [String] = [], visibility: NestBusyVisibility = .full) {
+                excludedDays: [String] = []) {
         self.id = id; self.ownerID = ownerID; self.title = title
         self.firstDay = firstDay; self.startMinute = startMinute; self.endMinute = endMinute
         self.weekdays = weekdays; self.repeatUntil = repeatUntil
-        self.excludedDays = excludedDays; self.visibility = visibility
+        self.excludedDays = excludedDays
     }
 
     public func validate(calendar c: Calendar = NestCalendar.calendar()) throws {
@@ -54,10 +48,6 @@ public struct NestBusyBlock: Codable, Equatable, Identifiable, Sendable {
     public func overlaps(_ other: Self, on day: String, calendar c: Calendar = NestCalendar.calendar()) -> Bool {
         occurs(on: day, calendar: c) && other.occurs(on: day, calendar: c) &&
             startMinute < other.endMinute && other.startMinute < endMinute
-    }
-
-    public func displayTitle(for viewer: UUID) -> String {
-        viewer == ownerID || visibility == .full ? title : "Занят / занята"
     }
 
     public static func timeLabel(_ minute: Int) -> String {
