@@ -48,11 +48,11 @@ public actor NestExpenseRPCTransport: NestExpenseCloudTransport {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        let client = URLSession(configuration: config)
+        let client = URLSession(configuration: config, delegate: NestExpenseNoRedirect(), delegateQueue: nil)
         defer { client.finishTasksAndInvalidate() }
         let (data, response) = try await client.data(for: request)
         guard generation == current else { throw NestExpenseRPCError.unauthorized }
-        guard let http = response as? HTTPURLResponse else { throw NestExpenseRPCError.invalidResponse }
+        guard let http = response as? HTTPURLResponse, http.url?.host == endpoint.host, http.url?.scheme == "https" else { throw NestExpenseRPCError.invalidResponse }
         if http.statusCode == 401 || http.statusCode == 403 { throw NestExpenseRPCError.unauthorized }
         guard (200..<300).contains(http.statusCode) else { throw NestExpenseRPCError.http(http.statusCode) }
         guard data.count <= 40_000_000 else { throw NestExpenseLedgerError.sizeLimit }
