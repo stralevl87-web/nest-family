@@ -11,8 +11,9 @@ struct ModernDashboardFixture: View {
     let family: FamilyBetaSession?
     let exit: (() -> Void)?
     @Binding private var quickExpenseRequest: UUID?
-    init(family: FamilyBetaSession? = nil, exit: (() -> Void)? = nil, quickExpenseRequest: Binding<UUID?> = .constant(nil)) {
-        self.family = family; self.exit = exit; _quickExpenseRequest = quickExpenseRequest
+    @Binding private var widgetOwner: String?
+    init(family: FamilyBetaSession? = nil, exit: (() -> Void)? = nil, quickExpenseRequest: Binding<UUID?> = .constant(nil), widgetOwner: Binding<String?> = .constant(nil)) {
+        self.family = family; self.exit = exit; _quickExpenseRequest = quickExpenseRequest; _widgetOwner = widgetOwner
     }
     @State private var confirmSync = false
     @State private var familyStatus = ""
@@ -108,6 +109,9 @@ struct ModernDashboardFixture: View {
         }
         .onChange(of: quickExpenseRequest, initial: true) { _, request in
             if request != nil { tab = 5 }
+        }
+        .onChange(of: widgetOwner, initial: true) { _, value in
+            if let value, owners.contains(value) { owner = value; selectedDate = Date(); tab = 0; widgetOwner = nil }
         }
         .onOpenURL { url in
             if family != nil, let group = NestWidgetRoute.owner(from: url) {
