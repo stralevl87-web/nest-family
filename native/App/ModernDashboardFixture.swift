@@ -236,6 +236,12 @@ struct ModernDashboardFixture: View {
                 summary
                 if ready { dayContent }
                 notice
+                if ready {
+                    UpcomingAgendaView(entries: NestCalendar.upcoming(rows.map { $0.record.row }, after: day, owner: owner),
+                                       hasCurrentItems: NestCalendar.hasActiveAgenda(agenda),
+                                       openDay: { selectedDate = $0 })
+                        .id(day + ":" + owner)
+                }
             }.padding(16)
         }
         .background(NestTheme.background)
