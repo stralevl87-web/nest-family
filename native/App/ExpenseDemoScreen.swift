@@ -70,6 +70,8 @@ final class ExpenseDemoModel: ObservableObject {
                 }
                 await reloadJournal()
                 ready = true; error = nil
+                do { try await catchUpLab() }
+                catch { self.error = "Данные загружены. Автоучёт требует проверки." }
                 return
             }
             if store == nil {
@@ -101,13 +103,8 @@ final class ExpenseDemoModel: ObservableObject {
                 error = nil
                 // Catch-up after the user's save has committed. Failure must
                 // not make an already saved purchase appear to have failed.
-                do {
-                    let catchup = try NestExpenseStore(transient: changed)
-                    _ = try await catchup.catchUp(through: Self.day())
-                    let caught = await catchup.snapshot()
-                    if caught != changed { try await journalStore.replaceLocal(expected: changed, with: caught) }
-                    await reloadJournal()
-                } catch { self.error = "Сохранено. Автоучёт требует проверки." }
+                do { try await catchUpLab() }
+                catch { self.error = "Сохранено. Автоучёт требует проверки." }
                 syncNotice = "Изменения сохранены локально."
                 return true
             }
@@ -132,18 +129,34 @@ final class ExpenseDemoModel: ObservableObject {
         let snapshot = await journalStore.snapshot()
         journal = snapshot; ledger = snapshot.local
     }
+    private func catchUpLab() async throws {
+        guard let journalStore else { return }
+        let before = await journalStore.snapshot()
+        guard before.conflict == nil else { return }
+        let editor = try NestExpenseStore(transient: before.local)
+        _ = try await editor.catchUp(through: Self.day())
+        let caught = await editor.snapshot()
+        if caught != before.local { try await journalStore.replaceLocal(expected: before.local, with: caught) }
+        await reloadJournal()
+    }
     func syncLabNow() async {
         guard isLab, ready, !busy, let journalStore, let lab else { return }
         busy = true; defer { busy = false }
         do {
             try await journalStore.sync(using: lab)
             await reloadJournal()
+            do { try await catchUpLab() }
+            catch { self.error = "Обмен выполнен. Автоучёт требует проверки." }
             if journal?.conflict != nil { syncNotice = "Конфликт. Обе версии сохранены." }
             else if journal?.dirty == true { syncNotice = "Есть изменения для следующей отправки." }
             else { syncNotice = "Синхронизировано с имитацией облака." }
         } catch {
             await reloadJournal()
-            syncNotice = "Связь прервана или обмен не завершён. Локальные данные сохранены."
+            if let network = error as? URLError {
+                syncNotice = network.code == .notConnectedToInternet ? "Нет связи. Локальные данные сохранены." : "Ответ сервера не получен. Повторите обмен; данные сохранены."
+            } else {
+                syncNotice = "Обмен не завершён. Локальные данные сохранены: " + error.localizedDescription
+            }
         }
     }
     func setLabOnline(_ value: Bool) async {
