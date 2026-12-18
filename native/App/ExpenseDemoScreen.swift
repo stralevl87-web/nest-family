@@ -148,7 +148,7 @@ final class ExpenseDemoModel: ObservableObject {
         } catch { self.error = "Не сохранено: " + error.localizedDescription; return false }
     }
     private func reloadJournal() async {
-        guard let journalStore else { return }
+        guard !sessionEnded, let journalStore else { return }
         let snapshot = await journalStore.snapshot()
         journal = snapshot; ledger = snapshot.local
     }
@@ -359,7 +359,7 @@ struct ExpenseDemoScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(model.isConnected ? "Облачные расходы · отдельный подключённый проект" : model.isLab ? "Лаборатория · имитация облака на этом устройстве" : NestExpensePlatform.demoLabel).font(.caption).foregroundStyle(.secondary)
+                Text(model.isConnected ? "Облачные расходы · семейная база" : model.isLab ? "Лаборатория · имитация облака на этом устройстве" : NestExpensePlatform.demoLabel).font(.caption).foregroundStyle(.secondary)
                 if model.usesJournal { ExpenseSyncLabPanel(model: model) }
                 else {
                     NavigationLink { ExpenseConnectedGate() } label: {
@@ -1042,7 +1042,7 @@ private struct ExpenseSyncLabPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             Label(status, systemImage: model.journal?.conflict != nil ? "exclamationmark.triangle" : "arrow.triangle.2.circlepath")
                 .font(.headline)
-            Text(model.isLab ? "Данные вымышленные. Здесь имитируются два устройства и сервер внутри одного приложения. Реального подключения к Supabase нет." : "Подключённая бета. Используйте отдельный проект расходов; данные обычного NEST не импортируются.").font(.caption).foregroundStyle(.secondary)
+            Text(model.isLab ? "Данные вымышленные. Здесь имитируются два устройства и сервер внутри одного приложения. Реального подключения к Supabase нет." : "Общая семейная база расходов. Демонстрационные записи не импортируются.").font(.caption).foregroundStyle(.secondary)
             if let journal = model.journal {
                 Text("Версия облачной копии: \(journal.base.map { String($0.revision) } ?? "не получена") · Локальных операций: \(journal.local.active.count)")
                     .font(.caption.monospacedDigit())
@@ -1134,6 +1134,84 @@ private struct ExpenseSyncLabPanel: View {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(ledger) else { return "Не удалось показать данные" }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+
+/// Shared sign-in for Mac and iPhone. The existing family account is used.
+@MainActor
+struct ExpenseConnectedGate: View {
+    @State private var email = ""
+    @State private var password = ""
+    @State private var model: ExpenseDemoModel?
+    @State private var busy = false
+    @State private var error: String?
+    var body: some View {
+        Group {
+            if let model {
+                ExpenseConnectedWorkspace(model: model, signOut: {
+                    Task { await model.closeConnection(); self.model = nil }
+                })
+            } else {
+                Form {
+                    Section("Облачные расходы NEST") {
+                        Text("Войдите под существующим семейным аккаунтом. Расходы будут общими на Mac и iPhone. Старые демонстрационные записи не переносятся.").font(.footnote)
+                        TextField("Email", text: $email)
+                        SecureField("Пароль", text: $password)
+                        Button("Войти") { connect() }
+                            .disabled(busy || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
+                        if busy { ProgressView() }
+                        if let error { Text(error).foregroundStyle(.red).font(.caption) }
+                    }
+                }.navigationTitle("Облачные расходы")
+            }
+        }
+    }
+    private func connect() {
+        let secret = password
+        password = ""; busy = true; error = nil
+        Task {
+            defer { busy = false }
+            do {
+                let connection = try await NestExpenseTestConnection.connect(
+                    project: "https://hpwdogwajcpoirekmnep.supabase.co",
+                    publicKey: "sb_publishable_qtMC2CVMVtwSKCcNj1IeZA_CuLflDeF",
+                    email: email.trimmingCharacters(in: .whitespacesAndNewlines), password: secret)
+                let next = ExpenseDemoModel(connection: connection)
+                await next.load()
+                guard next.ready else {
+                    error = next.error ?? "Не удалось открыть локальную базу."
+                    await next.closeConnection(); return
+                }
+                await next.syncLabNow()
+                guard !next.sessionEnded else { error = next.syncNotice; return }
+                next.automaticExchange = next.journal?.base != nil && next.journal?.conflict == nil
+                model = next
+            } catch { self.error = "Не удалось подключить расходы: " + error.localizedDescription }
+        }
+    }
+}
+@MainActor
+private struct ExpenseConnectedWorkspace: View {
+    @ObservedObject var model: ExpenseDemoModel
+    let signOut: () -> Void
+    var body: some View {
+        Group {
+            if model.sessionEnded {
+                VStack(spacing: 14) {
+                    Text("Сеанс завершён").font(.headline)
+                    Text(model.syncNotice)
+                    Button("Войти снова", action: signOut)
+                }.padding()
+            } else {
+                ExpenseDemoScreen(model: model)
+                    .toolbar {
+                        ToolbarItem(placement: .automatic) {
+                            Button("Выйти", action: signOut).disabled(model.busy)
+                        }
+                    }
+            }
+        }
     }
 }
 
