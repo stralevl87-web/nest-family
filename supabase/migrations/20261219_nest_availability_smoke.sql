@@ -16,7 +16,7 @@ begin
  then raise exception 'Unexpected direct access'; end if;
  perform set_config('request.jwt.claim.sub',a::text,true);
  b:=jsonb_build_object('id',id,'ownerID',d,'title','SYNTHETIC AVAILABILITY TITLE','firstDay','2026-12-19',
- 'startMinute',540,'endMinute',600,'weekdays',jsonb_build_array(1,3,5),'excludedDays','[]'::jsonb,'visibility','busy');
+ 'startMinute',540,'endMinute',600,'weekdays',jsonb_build_array(1,3,5),'excludedDays','[]'::jsonb);
  revision:=public.nest_availability_write_v1(f,id,0,b);
  if revision<>1 or public.nest_availability_write_v1(f,id,0,b)<>1 then raise exception 'Create/retry failed'; end if;
  select value into visible from jsonb_array_elements(public.nest_availability_read_v1(f)) where value->'block'->>'id'=id::text;
@@ -24,9 +24,9 @@ begin
  or visible->'block'->>'ownerID' is distinct from a::text then raise exception 'Owner projection failed'; end if;
  perform set_config('request.jwt.claim.sub',d::text,true);
  select value into visible from jsonb_array_elements(public.nest_availability_read_v1(f)) where value->'block'->>'id'=id::text;
- if visible->'block'->>'title' is distinct from 'Занят / занята'
+ if visible->'block'->>'title' is distinct from 'SYNTHETIC AVAILABILITY TITLE'
  or visible->'block'->>'startMinute' is distinct from '540'
- or visible->'block'->>'endMinute' is distinct from '600' then raise exception 'Redaction failed'; end if;
+ or visible->'block'->>'endMinute' is distinct from '600' then raise exception 'Shared view failed'; end if;
  begin
   perform public.nest_availability_write_v1(f,id,1,b);
   raise exception 'Other parent changed owner record';
@@ -37,7 +37,7 @@ begin
   raise exception 'Stranger read family schedule';
  exception when insufficient_privilege then null; end;
  perform set_config('request.jwt.claim.sub',a::text,true);
- b:=jsonb_set(b,'{visibility}','"full"'::jsonb);
+ b:=jsonb_set(b,'{title}','"UPDATED SHARED TITLE"'::jsonb);
  if public.nest_availability_write_v1(f,id,1,b)<>2 then raise exception 'Update failed'; end if;
  begin
   perform public.nest_availability_write_v1(f,id,1,jsonb_set(b,'{title}','"STALE"'::jsonb));
@@ -45,7 +45,7 @@ begin
  exception when serialization_failure then null; end;
  perform set_config('request.jwt.claim.sub',d::text,true);
  select value into visible from jsonb_array_elements(public.nest_availability_read_v1(f)) where value->'block'->>'id'=id::text;
- if visible->'block'->>'title' is distinct from 'SYNTHETIC AVAILABILITY TITLE' then raise exception 'Full view failed'; end if;
+ if visible->'block'->>'title' is distinct from 'UPDATED SHARED TITLE' then raise exception 'Shared update failed'; end if;
  perform set_config('request.jwt.claim.sub',a::text,true);
  if public.nest_availability_write_v1(f,id,2,null)<>3 then raise exception 'Delete failed'; end if;
  if exists(select 1 from jsonb_array_elements(public.nest_availability_read_v1(f)) where value->'block'->>'id'=id::text) then raise exception 'Deleted row visible'; end if;
