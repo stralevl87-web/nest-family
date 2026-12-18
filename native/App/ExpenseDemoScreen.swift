@@ -107,7 +107,10 @@ enum ExpenseDemoCategories {
 struct ExpenseDemoScreen: View {
     @StateObject private var model = ExpenseDemoModel.shared
     @Binding private var quickAddRequest: UUID?
-    init(quickAddRequest: Binding<UUID?> = .constant(nil)) { _quickAddRequest = quickAddRequest }
+    private let quickEntryActive: Bool
+    init(quickAddRequest: Binding<UUID?> = .constant(nil), quickEntryActive: Bool = true) {
+        _quickAddRequest = quickAddRequest; self.quickEntryActive = quickEntryActive
+    }
     @Environment(\.scenePhase) private var phase
     @State private var page = 0
     @State private var period = 1
@@ -187,7 +190,7 @@ struct ExpenseDemoScreen: View {
         } catch { exportMessage = "Не удалось создать резервную копию: " + error.localizedDescription }
     }
     private func consumeQuickAdd() {
-        guard quickAddRequest != nil, model.ready, !model.busy else { return }
+        guard quickEntryActive, quickAddRequest != nil, model.ready, !model.busy else { return }
         quickAddRequest = nil
         // Do not interrupt an editor or file picker already being used.
         guard !showAdd, edit == nil, refund == nil, occurrence == nil, pausing == nil,
@@ -256,6 +259,7 @@ struct ExpenseDemoScreen: View {
         }
         .task { await model.load(); consumeQuickAdd() }
         .onChange(of: quickAddRequest) { _, _ in consumeQuickAdd() }
+        .onChange(of: quickEntryActive) { _, active in if active { consumeQuickAdd() } }
         .onChange(of: model.ready) { _, _ in consumeQuickAdd() }
         .onChange(of: model.busy) { _, busy in if !busy { consumeQuickAdd() } }
         .onChange(of: phase) { _, next in if next == .active { Task { await model.load() } } }
