@@ -242,6 +242,12 @@ struct MacDashboard: View {
                     }
                     if visible.isEmpty { Text("Нет записей").foregroundStyle(.secondary) }
                 }
+                if page == "today", workspace != nil {
+                    UpcomingAgendaView(entries: NestCalendar.upcoming(rows.map { $0.record.row }, after: dateKey, owner: owner),
+                                       hasCurrentItems: NestCalendar.hasActiveAgenda(agenda),
+                                       openDay: { day = $0 })
+                        .id(dateKey + ":" + owner)
+                }
                 if let error { Text(error).foregroundStyle(.red).font(.footnote) }
                 if family.persistenceWarning { Text("Вход не сохранён в Keychain. После перезапуска может потребоваться авторизация.").font(.caption).foregroundStyle(.secondary) }
                 HStack {
