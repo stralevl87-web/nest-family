@@ -154,4 +154,59 @@ final class ExpenseSyncTests: XCTestCase {
         let decoded = try JSONDecoder().decode(NestExpenseCloudWrite.self, from: JSONEncoder().encode(request))
         XCTAssertEqual(try request.rpcBody(), try decoded.rpcBody())
     }
+
+    func testLabPersistentServerReceiptsAndOfflinePeer() async throws {
+        let path = root(); defer { try? FileManager.default.removeItem(at: path) }
+        let family = NestExpenseSyncLab.family, account = NestExpenseSyncLab.account
+        let serverPath = path.appendingPathComponent("server")
+        let clientPath = path.appendingPathComponent("client")
+        let server = try NestExpenseSyncLab(root: serverPath)
+        let client = try NestExpenseSyncStore(root: clientPath, family: family, account: account)
+        try await client.sync(using: server)
+        await server.setOnline(false)
+        let original = try row()
+        let editor = try NestExpenseStore(transient: .init())
+        try await editor.add(original)
+        let draft = await editor.snapshot()
+        try await client.replaceLocal(expected: .init(), with: draft)
+        try await server.peerAdd(day: "2026-12-18")
+        do { try await client.sync(using: server); XCTFail("Expected offline") } catch {}
+        let offline = await client.snapshot()
+        XCTAssertEqual(offline.local, draft)
+        await server.setOnline(true)
+        await server.dropNextAcknowledgement()
+        do { try await client.sync(using: server); XCTFail("Expected lost response") } catch {}
+        let pending = await client.snapshot()
+        XCTAssertNotNil(pending.pending)
+        let reopenedServer = try NestExpenseSyncLab(root: serverPath)
+        let reopenedClient = try NestExpenseSyncStore(root: clientPath, family: family, account: account)
+        try await reopenedClient.sync(using: reopenedServer)
+        let recovered = await reopenedClient.snapshot()
+        XCTAssertNil(recovered.pending)
+        XCTAssertFalse(recovered.dirty)
+        XCTAssertEqual(recovered.local.active.count, 2)
+        let remote = try await reopenedServer.read(family: family)
+        XCTAssertEqual(remote.revision, 2)
+        XCTAssertEqual(remote.ledger, recovered.local)
+    }
+
+    func testTransientEditorDoesNotModifyOriginalOrDurableJournalUntilCommit() async throws {
+        let path = root(); defer { try? FileManager.default.removeItem(at: path) }
+        let family = UUID(), account = UUID()
+        let client = try NestExpenseSyncStore(root: path, family: family, account: account)
+        let editor = try NestExpenseStore(transient: .init())
+        try await editor.add(row())
+        let before = await client.snapshot()
+        XCTAssertTrue(before.local.active.isEmpty)
+        let draft = await editor.snapshot()
+        try await client.replaceLocal(expected: before.local, with: draft)
+        let reopened = try NestExpenseSyncStore(root: path, family: family, account: account)
+        let after = await reopened.snapshot()
+        XCTAssertEqual(after.local, draft)
+        do {
+            try await reopened.replaceLocal(expected: before.local, with: .init())
+            XCTFail("Stale editor overwrote the journal")
+        } catch NestExpenseSyncError.concurrentEdit {}
+        catch { XCTFail("Unexpected error: \(error)") }
+    }
 }
