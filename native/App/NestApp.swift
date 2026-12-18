@@ -227,7 +227,7 @@ import Network
 @main struct NestApp: App {
     var body: some Scene {
         WindowGroup {
-            #if DEBUG
+            #if DEBUG || NEST_FAMILY
             FamilyBetaGate(exit: {})
             #else
             HomeView(store: FamilyStore())
