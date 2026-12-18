@@ -16,6 +16,7 @@ struct FixtureListsView: View {
     @State private var scheduling: NestVisibleRecord?
     var saveDetails: ((NestVisibleRecord, NestListDetails) async throws -> Void)? = nil
     var restTimer: RestTimerController? = nil
+    var attachmentFamily: FamilyBetaSession? = nil
     @State private var detailRecord: NestVisibleRecord?
     @State private var parent: String?
     @State private var title = ""
@@ -143,7 +144,7 @@ struct FixtureListsView: View {
         }
         .sheet(item: $detailRecord) { record in
             if let saveDetails {
-                FamilyListDetailsEditor(record: record) { details in try await saveDetails(record, details) }
+                FamilyListDetailsEditor(record: record, attachmentFamily: attachmentFamily) { details in try await saveDetails(record, details) }
             }
         }
         .sheet(item: $editing) { item in
