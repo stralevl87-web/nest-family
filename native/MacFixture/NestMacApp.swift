@@ -54,6 +54,7 @@ private struct MacDashboard: View {
                 Label("Корзина", systemImage: "trash").tag("trash")
                 #if DEBUG
                 Label("Расходы", systemImage: "wallet.bifold").tag("expenses")
+                Label("Облачные расходы", systemImage: "icloud").tag("cloud-expenses")
                 #endif
             }.navigationTitle("NEST")
                 .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
@@ -61,6 +62,8 @@ private struct MacDashboard: View {
             #if DEBUG
             if page == "expenses" {
                 NavigationStack { ExpenseDemoScreen() }
+            } else if page == "cloud-expenses" {
+                NavigationStack { ExpenseConnectedGate() }
             } else {
                 taskDetail
             }
