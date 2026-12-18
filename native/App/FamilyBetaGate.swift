@@ -91,7 +91,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         let raw = try await cloud.readScoped(family: family, token: auth.accessToken)
         let transport = try NestPreparedCloudTransport.scoped(cloud: cloud, identity: identity, stored: stored)
         let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent("NestFamilyBetaV1", isDirectory: true)
+            .appendingPathComponent("NestFamilyWorkspaceV2", isDirectory: true)
         let workspace = NestLocalWorkspace(root: root, identity: identity, transport: transport)
         let rows = try await workspace.acceptRead(raw)
         let result = FamilyBetaSession(identity: identity, workspace: workspace, cloud: cloud, transport: transport, session: stored)
