@@ -204,4 +204,19 @@ final class ExpenseLedgerTests: XCTestCase {
         let persisted = await reopened.snapshot()
         XCTAssertEqual(persisted, expected)
     }
+
+    func testFutureUnstartedRuleCanBeReplacedWithoutDuplicatePlan() async throws {
+        let path = root()
+        defer { try? FileManager.default.removeItem(at: path) }
+        let store = try NestExpenseStore(root: path)
+        let old = try rule(start: "2026-12-21", cadence: .days, interval: 7)
+        try await store.addRule(old)
+        let new = try rule(start: "2026-12-22", cadence: .days, interval: 7)
+        try await store.replaceFutureRule(old.id, with: new, today: "2026-12-18")
+        let result = await store.snapshot()
+        XCTAssertEqual(result.rules.map(\.id), [new.id])
+        let range = try NestExpenseCalendar.range(.month, containing: "2026-12-18")
+        XCTAssertEqual(try result.pending(in: range).map(\.day), ["2026-12-22","2026-12-29"])
+        XCTAssertTrue(result.expenses.isEmpty)
+    }
 }
