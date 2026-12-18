@@ -14,7 +14,7 @@ struct ModernDashboardFixture: View {
     init(family: FamilyBetaSession? = nil, exit: (() -> Void)? = nil, quickExpenseRequest: Binding<UUID?> = .constant(nil), widgetOwner: Binding<String?> = .constant(nil)) {
         self.family = family; self.exit = exit; _quickExpenseRequest = quickExpenseRequest; _widgetOwner = widgetOwner
     }
-    @State private var confirmSync = false
+    @State private var syncCadence = NestSyncCadence()
     @State private var familyStatus = ""
     @State private var pending = 0
     @State private var conflict: NestStoredConflict?
@@ -95,14 +95,15 @@ struct ModernDashboardFixture: View {
             await load()
             guard family != nil else { return }
             while !Task.isCancelled {
-                do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
-                if scenePhase == .active, tab != 5, editing == nil, !creating, listEditing == nil, extrasRecord == nil, deleting == nil, conflict == nil, !confirmSync {
-                    await familyAction(sync: true)
-                }
+                await autoSyncTick()
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await load() } }
+            if phase == .active {
+                syncCadence.wake()
+                if !ready { Task { await load() } }
+            }
         }
         .onChange(of: quickExpenseRequest, initial: true) { _, request in
             if request != nil { tab = 5 }
@@ -223,7 +224,7 @@ struct ModernDashboardFixture: View {
             if busy { ProgressView().accessibilityLabel("Загрузка") }
             if let error {
                 Text(error).font(.footnote).foregroundStyle(.red)
-                Button("Повторить загрузку") { Task { await load() } }
+                Button("Повторить") { Task { if ready { await familyAction(sync: true) } else { await load() } } }
                     .disabled(busy)
             }
         }
@@ -416,11 +417,7 @@ struct ModernDashboardFixture: View {
                     }
                     Text("В очереди: \(pending)")
                     Button("Обновить из облака") { Task { await familyAction(sync: false) } }.disabled(busy)
-                    Button("Отправить изменения") { confirmSync = true }.disabled(busy || pending == 0 || conflict != nil)
-                        .alert("Отправить локальные изменения в настоящую семейную базу?", isPresented: $confirmSync) {
-                            Button("Подтвердить отправку") { Task { await familyAction(sync: true) } }
-                            Button("Отмена", role: .cancel) {}
-                        }
+                    Button("Синхронизировать сейчас") { Task { await familyAction(sync: true) } }.disabled(busy || conflict != nil)
                     if let conflict {
                         NavigationLink("Разрешить конфликт") {
                             familyConflict(conflict)
@@ -549,8 +546,18 @@ struct ModernDashboardFixture: View {
         familyStatus = family.status
     }
 
+    private func autoSyncTick() async {
+        guard let family else { return }
+        let permitted = ready && !busy && !family.closed && scenePhase == .active && tab != 5 &&
+            editing == nil && !creating && listEditing == nil && extrasRecord == nil &&
+            deleting == nil && conflict == nil && !showConflict
+        if syncCadence.shouldRun(now: Date(), online: family.networkAvailable, pending: pending > 0, permitted: permitted) {
+            await familyAction(sync: true)
+        }
+    }
+
     private func familyAction(sync: Bool) async {
-        guard let family, !busy else { return }
+        guard let family, !busy, !family.closed else { return }
         busy = true
         defer { busy = false }
         do {
@@ -558,7 +565,9 @@ struct ModernDashboardFixture: View {
             else { rows = try await family.refresh() }
             updateFamilyState(family)
             error = nil
+            syncCadence.completed(now: Date(), success: true)
         } catch {
+            syncCadence.completed(now: Date(), success: false)
             self.error = error.localizedDescription
             if family.closed { rows = []; ready = false }
             else if let current = try? await family.workspace.restore() { rows = current }
