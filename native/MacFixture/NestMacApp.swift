@@ -34,6 +34,7 @@ struct MacDashboard: View {
     @State private var error: String?
     @State private var deleting: NestVisibleRecord?
     @State private var renaming: NestVisibleRecord?
+    @State private var selectedSpace: NestFamilySpace?
     @AppStorage("nest.mac.fixture.appearance") private var appearance = 0
 
     private let names = ["a":"Алексей","d":"Диана","g":"Общие","all":"Все"]
@@ -81,7 +82,7 @@ struct MacDashboard: View {
                 }
             } else if page == "lists" {
                 NavigationStack {
-                    FixtureListsView(rows: rows, busy: busy || workspace == nil, create: createList, update: updateList, remove: { deleting = $0 })
+                    FixtureListsView(rows: NestFamilySpaces.lists(in: nil, rows: rows), busy: busy || workspace == nil, create: createList, update: updateList, remove: { deleting = $0 }, saveDetails: saveListDetails)
                 }
             } else if page == "settings" {
                 settingsDetail
@@ -114,6 +115,11 @@ struct MacDashboard: View {
             Button("В корзину", role: .destructive) { perform { try await $0.setDeleted(of: row, deleted: true) } }
             Button("Отмена", role: .cancel) {}
         } message: { row in Text(row.record.row.data.title) }
+        .sheet(item: $selectedSpace) { space in
+            FamilySpaceFolderView(space: space, rows: rows, busy: busy || workspace == nil,
+                create: createSpaceList, update: updateList, saveDetails: saveListDetails,
+                deleteRecord: deleteSpaceRecord)
+        }
         .sheet(item: $renaming) { row in
             FixtureRenameView(initial: row.record.row.data.title) { value in
                 try await renameRecord(row, title: value)
@@ -153,6 +159,24 @@ struct MacDashboard: View {
         rows = try await family.access { try await $0.createList(title: title, parent: parent) }
     }
 
+    private func createSpaceList(_ title: String, _ parent: String?, _ location: NestSpaceLocation?) async throws {
+        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        busy = true; defer { busy = false }
+        rows = try await family.access { try await $0.createList(title: title, parent: parent, location: location) }
+    }
+
+    private func saveListDetails(_ record: NestVisibleRecord, _ details: NestListDetails) async throws {
+        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        busy = true; defer { busy = false }
+        rows = try await family.access { try await $0.saveListDetails(of: record, details: details) }
+    }
+
+    private func deleteSpaceRecord(_ record: NestVisibleRecord) async throws {
+        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        busy = true; defer { busy = false }
+        rows = try await family.access { try await $0.setDeleted(of: record, deleted: true) }
+    }
+
     private func updateList(_ record: NestVisibleRecord, _ title: String?, _ done: Bool?) async throws {
         guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
         busy = true; defer { busy = false }
@@ -177,6 +201,7 @@ struct MacDashboard: View {
                     Spacer()
                     if busy { ProgressView().controlSize(.small) }
                 }
+                if page == "today" { FamilySpaceStrip { selectedSpace = $0 } }
                 if page != "trash" {
                     HStack {
                         Picker("Для кого", selection: $owner) {
