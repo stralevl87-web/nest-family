@@ -11,7 +11,7 @@ public extension NestCalendar {
         for row in rows {
             let item = row.data
             guard row.valid, item.deleted != true, ["task", "event"].contains(item.type),
-                  owner == "all" || item.group == owner,
+                  matchesOwner(item.group, filter: owner),
                   let startKey = item.date, let start = date(startKey, calendar: c) else { continue }
             if !item.isRecurring {
                 if startKey > day, item.type == "event" || !item.completed(on: startKey) {
