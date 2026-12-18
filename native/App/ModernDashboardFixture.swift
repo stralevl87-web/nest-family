@@ -135,8 +135,8 @@ struct ModernDashboardFixture: View {
             Button("Отмена", role: .cancel) {}
         } message: { record in Text(record.record.row.data.title) }
         .sheet(item: $editing) { record in
-            ExpandedFixtureEditor(record: record, defaultOwner: ["a+g","d+g"].contains(owner) ? String(owner.prefix(1)) : owner, defaultDate: day) { type, fields in
-                try await save(record, type: type, fields: fields)
+            ExpandedFixtureEditor(record: record, defaultOwner: ["a+g","d+g"].contains(owner) ? String(owner.prefix(1)) : owner, defaultDate: day, draftStore: family?.drafts) { type, fields, id in
+                try await save(record, type: type, fields: fields, id: id)
             }
         }
         .sheet(item: $selectedSpace) { space in
@@ -155,8 +155,8 @@ struct ModernDashboardFixture: View {
             }
         }
         .sheet(isPresented: $creating) {
-            ExpandedFixtureEditor(record: nil, defaultOwner: ["a+g","d+g"].contains(owner) ? String(owner.prefix(1)) : owner, defaultDate: creatingUndated ? "" : day) { type, fields in
-                try await save(nil, type: type, fields: fields)
+            ExpandedFixtureEditor(record: nil, defaultOwner: ["a+g","d+g"].contains(owner) ? String(owner.prefix(1)) : owner, defaultDate: creatingUndated ? "" : day, draftStore: family?.drafts) { type, fields, id in
+                try await save(nil, type: type, fields: fields, id: id)
             }
         }
     }
@@ -651,27 +651,27 @@ struct ModernDashboardFixture: View {
         } catch { self.error = error.localizedDescription }
     }
 
-    private func save(_ record: NestVisibleRecord?, type: String, fields: NestTaskFields) async throws {
+    private func save(_ record: NestVisibleRecord?, type: String, fields: NestTaskFields, id: UUID) async throws {
         guard !busy, ready else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
         rows = try await access { workspace in
             if let record { return try await workspace.saveFields(of: record, fields: fields) }
-            return try await workspace.createTask(type: type, fields: fields)
+            return try await workspace.createTask(type: type, fields: fields, id: id)
         }
     }
 
-    private func createList(_ title: String, _ parent: String?) async throws {
+    private func createList(_ title: String, _ parent: String?, _ id: UUID) async throws {
         guard !busy, ready else { throw NestCloudError.invalidResponse }
         busy = true
         defer { busy = false }
-        rows = try await access { try await $0.createList(title: title, parent: parent) }
+        rows = try await access { try await $0.createList(title: title, parent: parent, id: id) }
     }
 
-    private func createSpaceList(_ title: String, _ parent: String?, _ location: NestSpaceLocation?) async throws {
+    private func createSpaceList(_ title: String, _ parent: String?, _ location: NestSpaceLocation?, _ id: UUID) async throws {
         guard !busy, ready else { throw NestCloudError.invalidResponse }
         busy = true; defer { busy = false }
-        rows = try await access { try await $0.createList(title: title, parent: parent, location: location) }
+        rows = try await access { try await $0.createList(title: title, parent: parent, location: location, id: id) }
     }
 
     private func moveSpaceList(_ record: NestVisibleRecord, _ location: NestSpaceLocation?) async throws {
