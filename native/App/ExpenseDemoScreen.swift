@@ -185,13 +185,14 @@ final class ExpenseDemoModel: ObservableObject {
         await lab.dropNextAcknowledgement()
         syncNotice = "Следующая новая отправка будет записана без получения ответа."
     }
-    func resolveLab(reviewed: NestExpenseCloudSnapshot, local: NestExpenseLedger, keepLocal: Bool) async {
+    func resolveLab(reviewed: NestExpenseCloudSnapshot, local: NestExpenseLedger, chosen: NestExpenseLedger) async {
         guard !busy, let journalStore else { return }
         busy = true; defer { busy = false }
         do {
-            try await journalStore.resolve(reviewed: reviewed, reviewedLocal: local, chosen: keepLocal ? local : reviewed.ledger)
+            try await journalStore.resolve(reviewed: reviewed, reviewedLocal: local, chosen: chosen)
             await reloadJournal()
-            syncNotice = keepLocal ? "Локальная версия выбрана. Отправьте её явно." : "Выбрана серверная версия. Резервная копия сохранена."
+            error = nil
+            syncNotice = chosen == reviewed.ledger ? "Выбрана серверная версия. Резервная копия сохранена." : "Выбранная версия сохранена локально. Включите связь и выполните синхронизацию."
         } catch { syncNotice = "Выбор не применён. Обе версии сохранены." }
     }
 }
@@ -969,7 +970,7 @@ private struct ExpenseSyncLabPanel: View {
     @ObservedObject var model: ExpenseDemoModel
     @State private var peerTarget: UUID?
     @State private var review = false
-    @State private var choiceLocal = false
+    @State private var chosen: NestExpenseLedger?
     @State private var reviewed: NestExpenseCloudSnapshot?
     @State private var reviewedLocal: NestExpenseLedger?
     private var editable: [NestExpense] {
@@ -991,8 +992,11 @@ private struct ExpenseSyncLabPanel: View {
                 .font(.headline)
             Text("Данные вымышленные. Здесь имитируются два устройства и сервер внутри одного приложения. Реального подключения к Supabase нет.").font(.caption).foregroundStyle(.secondary)
             if let journal = model.journal {
-                Text("Версия облачной копии: \(journal.base?.revision ?? 0) · Локальных операций: \(journal.local.active.count)")
+                Text("Версия облачной копии: \(journal.base.map { String($0.revision) } ?? "не получена") · Локальных операций: \(journal.local.active.count)")
                     .font(.caption.monospacedDigit())
+                if journal.base == nil && journal.conflict == nil {
+                    Text("Перед имитацией другого устройства сначала нажмите «Синхронизировать» и дождитесь подтверждения исходной версии.").font(.caption).foregroundStyle(.orange)
+                }
                 Toggle("Связь с тестовым облаком", isOn: Binding(get: { model.online }, set: { value in
                     Task { await model.setLabOnline(value) }
                 })).disabled(model.busy)
@@ -1018,6 +1022,15 @@ private struct ExpenseSyncLabPanel: View {
                             Text("На сервере: " + describe(remoteRows[id], deleted: remote.ledger.deleted.contains(id)))
                         }.font(.caption)
                     }
+                    if journal.base == nil,
+                       let merged = try? NestExpenseLedger.merge(base: .init(), local: journal.local, remote: remote.ledger) {
+                        Text("Исходная версия неизвестна. Возможен проверенный вариант объединения: \(merged.active.count) активных операций. Проверьте записи выше.").font(.caption)
+                        Button("Объединить обе версии", systemImage: "arrow.triangle.merge") {
+                            prepare(remote, journal.local, merged)
+                        }.buttonStyle(.borderedProminent).disabled(model.busy)
+                    }
+                    Button("Оставить локальную версию") { prepare(remote, journal.local, journal.local) }.disabled(model.busy)
+                    Button("Принять серверную версию") { prepare(remote, journal.local, remote.ledger) }.disabled(model.busy)
                     DisclosureGroup("Полные данные обеих версий") {
                         Text("Локальная версия").font(.caption.bold())
                         Text(json(journal.local)).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
@@ -1025,11 +1038,10 @@ private struct ExpenseSyncLabPanel: View {
                         Text(json(remote.ledger)).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
                     }
                     Text("Выбор относится ко всей тестовой базе, включая категории и бюджет. Другая версия будет сохранена в отдельном файле восстановления.").font(.caption).foregroundStyle(.secondary)
-                    Button("Оставить локальную версию") { prepare(remote, journal.local, true) }.disabled(model.busy)
-                    Button("Принять серверную версию") { prepare(remote, journal.local, false) }.disabled(model.busy)
+
                 } else {
                     DisclosureGroup("Имитация другого устройства и сбоя") {
-                        Button("Добавить расход на другом устройстве (7,77 BYN)") { Task { await model.peerAdd() } }.disabled(model.busy)
+                        Button("Добавить расход на другом устройстве (7,77 BYN)") { Task { await model.peerAdd() } }.disabled(model.busy || journal.base == nil)
                         Picker("Расход для изменения", selection: $peerTarget) {
                             Text("Выберите расход").tag(Optional<UUID>.none)
                             ForEach(editable) { row in
@@ -1048,14 +1060,14 @@ private struct ExpenseSyncLabPanel: View {
         .padding(14).background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 14))
         .alert("Подтвердить выбор всей версии?", isPresented: $review) {
             Button("Подтвердить") {
-                guard let remote = reviewed, let local = reviewedLocal else { return }
-                Task { await model.resolveLab(reviewed: remote, local: local, keepLocal: choiceLocal) }
+                guard let remote = reviewed, let local = reviewedLocal, let chosen else { return }
+                Task { await model.resolveLab(reviewed: remote, local: local, chosen: chosen) }
             }
             Button("Отмена", role: .cancel) {}
         } message: { Text("Обе исходные версии будут сохранены в резервной копии. Это только тестовая база.") }
     }
-    private func prepare(_ remote: NestExpenseCloudSnapshot, _ local: NestExpenseLedger, _ keepLocal: Bool) {
-        reviewed = remote; reviewedLocal = local; choiceLocal = keepLocal; review = true
+    private func prepare(_ remote: NestExpenseCloudSnapshot, _ local: NestExpenseLedger, _ selection: NestExpenseLedger) {
+        reviewed = remote; reviewedLocal = local; chosen = selection; review = true
     }
     private func describe(_ row: NestExpense?, deleted: Bool) -> String {
         guard let row else { return "Нет записи" }
