@@ -35,11 +35,16 @@ struct ModernDashboardFixture: View {
     @State private var selectedSpace: NestFamilySpace?
     @AppStorage("nest.modern.fixture.appearance") private var appearance = 0
     @State private var ready = false
+    @State private var selectedInitialFilter = false
     @Environment(\.scenePhase) private var scenePhase
 
     private let accent = NestTheme.accent
-    private let owners = ["all", "a", "d", "g"]
-    private let names = ["all": "Все", "a": "Алексей", "d": "Диана", "g": "Общие"]
+    private var owners: [String] {
+        let basic = ["all", "a", "d", "g"]
+        if let family, family.personalFilter != "all" { return [family.personalFilter] + basic }
+        return basic
+    }
+    private let names = ["all": "Все", "a": "Алексей", "d": "Диана", "g": "Общие", "a+g": "Мои + общ.", "d+g": "Мои + общ."]
     private var day: String { NestCalendar.key(selectedDate) }
     private var agenda: [NestOccurrence] {
         NestCalendar.agenda(rows.map { $0.record.row }, day: day, owner: owner)
@@ -51,7 +56,7 @@ struct ModernDashboardFixture: View {
         rows.filter {
             let item = $0.record.row.data
             return item.type == "task" && item.deleted != true &&
-                (item.date ?? "").isEmpty && (owner == "all" || item.group == owner)
+                (item.date ?? "").isEmpty && NestCalendar.matchesOwner(item.group, filter: owner)
         }.sorted { NestCalendar.precedes($0.record.row, completed: $0.record.row.data.done == true, $1.record.row, otherCompleted: $1.record.row.data.done == true) }
     }
 
@@ -128,7 +133,7 @@ struct ModernDashboardFixture: View {
             Button("Отмена", role: .cancel) {}
         } message: { record in Text(record.record.row.data.title) }
         .sheet(item: $editing) { record in
-            ExpandedFixtureEditor(record: record, defaultOwner: owner, defaultDate: day) { type, fields in
+            ExpandedFixtureEditor(record: record, defaultOwner: ["a+g","d+g"].contains(owner) ? String(owner.prefix(1)) : owner, defaultDate: day) { type, fields in
                 try await save(record, type: type, fields: fields)
             }
         }
@@ -148,7 +153,7 @@ struct ModernDashboardFixture: View {
             }
         }
         .sheet(isPresented: $creating) {
-            ExpandedFixtureEditor(record: nil, defaultOwner: owner, defaultDate: creatingUndated ? "" : day) { type, fields in
+            ExpandedFixtureEditor(record: nil, defaultOwner: ["a+g","d+g"].contains(owner) ? String(owner.prefix(1)) : owner, defaultDate: creatingUndated ? "" : day) { type, fields in
                 try await save(nil, type: type, fields: fields)
             }
         }
@@ -229,6 +234,9 @@ struct ModernDashboardFixture: View {
             VStack(alignment: .leading, spacing: 20) {
                 dateStrip
                 FamilySpaceStrip { selectedSpace = $0 }
+                if let family, ready, family.dayProfile.isEmpty {
+                    DayProfileChoice { profile in family.selectDayProfile(profile); owner = family.personalFilter }
+                }
                 if let family, ready { FamilyAvailabilityPanel(family: family, day: day) }
                 familyFilter
                 NavigationLink {
@@ -394,7 +402,10 @@ struct ModernDashboardFixture: View {
                     Text("Тёмная").tag(2)
                 }
             }.listRowBackground(NestTheme.surface)
-            if family != nil {
+            if let family {
+                Section("Мой профиль") {
+                    DayProfileChoice(current: family.dayProfile) { profile in family.selectDayProfile(profile); owner = family.personalFilter }
+                }.listRowBackground(NestTheme.surface)
                 Section("Семейная синхронизация") {
                     Text(familyStatus).font(.footnote)
                     if family?.persistenceWarning == true {
@@ -612,6 +623,7 @@ struct ModernDashboardFixture: View {
             } else {
                 throw NestCloudError.invalidResponse
             }
+            if !selectedInitialFilter, let family { owner = family.personalFilter; selectedInitialFilter = true }
             ready = true
             error = nil
         } catch { self.error = error.localizedDescription }
