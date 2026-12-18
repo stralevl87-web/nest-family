@@ -14,6 +14,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     let identity: NestAccountIdentity
     let workspace: NestLocalWorkspace
     let restTimer: RestTimerController
+    let drafts: NestDraftStore
     @Published private(set) var dayProfile: String = ""
     private var profileKey: String { "nest.day.profile." + identity.projectHost + "." + identity.userID.uuidString.lowercased() }
     var personalFilter: String { ["a","d"].contains(dayProfile) ? dayProfile + "+g" : "all" }
@@ -38,9 +39,10 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     @Published private(set) var persistenceWarning = false
 
     private init(identity: NestAccountIdentity, workspace: NestLocalWorkspace, cloud: NestCloud,
-                 transport: NestPreparedCloudTransport, session: NestStoredSession) {
+                 transport: NestPreparedCloudTransport, session: NestStoredSession, drafts: NestDraftStore) {
         self.identity = identity; self.workspace = workspace; self.cloud = cloud
         self.restTimer = RestTimerController(identity: identity)
+        self.drafts = drafts
         self.transport = transport; self.session = session
         let saved = UserDefaults.standard.string(forKey: profileKey) ?? ""
         dayProfile = ["a","d"].contains(saved) ? saved : ""
@@ -114,7 +116,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
             .appendingPathComponent("NestFamilyWorkspaceV2", isDirectory: true)
         let workspace = NestLocalWorkspace(root: root, identity: identity, transport: transport)
         let rows = try await workspace.acceptRead(raw)
-        let result = FamilyBetaSession(identity: identity, workspace: workspace, cloud: cloud, transport: transport, session: stored)
+        let result = FamilyBetaSession(identity: identity, workspace: workspace, cloud: cloud, transport: transport, session: stored, drafts: NestDraftStore(root: root, identity: identity))
         try await result.inspect()
         guard let id = auth.user?.id, let account = UUID(uuidString: id) else { throw NestCloudError.unauthorized }
         result.expenseModel = ExpenseDemoModel(familySession: result, family: family, account: account)
