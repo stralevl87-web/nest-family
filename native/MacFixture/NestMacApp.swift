@@ -164,16 +164,16 @@ struct MacDashboard: View {
         }.formStyle(.grouped).padding(20)
     }
 
-    private func createList(_ title: String, _ parent: String?) async throws {
+    private func createList(_ title: String, _ parent: String?, _ id: UUID) async throws {
         guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
         busy = true; defer { busy = false }
-        rows = try await family.access { try await $0.createList(title: title, parent: parent) }
+        rows = try await family.access { try await $0.createList(title: title, parent: parent, id: id) }
     }
 
-    private func createSpaceList(_ title: String, _ parent: String?, _ location: NestSpaceLocation?) async throws {
+    private func createSpaceList(_ title: String, _ parent: String?, _ location: NestSpaceLocation?, _ id: UUID) async throws {
         guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
         busy = true; defer { busy = false }
-        rows = try await family.access { try await $0.createList(title: title, parent: parent, location: location) }
+        rows = try await family.access { try await $0.createList(title: title, parent: parent, location: location, id: id) }
     }
 
     private func moveSpaceList(_ record: NestVisibleRecord, _ location: NestSpaceLocation?) async throws {
