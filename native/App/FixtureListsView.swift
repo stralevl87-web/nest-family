@@ -6,7 +6,7 @@ import NestCore
 struct FixtureListsView: View {
     let rows: [NestVisibleRecord]
     let busy: Bool
-    let create: (String, String?) async throws -> Void
+    let create: (String, String?, UUID) async throws -> Void
     let update: (NestVisibleRecord, String?, Bool?) async throws -> Void
     let remove: (NestVisibleRecord) -> Void
     var heading = "Списки"
@@ -18,6 +18,9 @@ struct FixtureListsView: View {
     var restTimer: RestTimerController? = nil
     var attachmentFamily: FamilyBetaSession? = nil
     var moveList: ((NestVisibleRecord, NestSpaceLocation?) async throws -> Void)? = nil
+    var inputScope = "unfiled"
+    @State private var draftID = UUID()
+    @State private var inputLoaded = false
     @State private var moving: NestVisibleRecord?
     @State private var detailRecord: NestVisibleRecord?
     @State private var parent: String?
@@ -31,6 +34,7 @@ struct FixtureListsView: View {
             .sorted { $0.record.row.data.title < $1.record.row.data.title }
     }
     private var selected: NestVisibleRecord? { lists.first { $0.id == parent } }
+    private var draftKey: String { selected.map { "list-entry-" + $0.id } ?? "list-root-" + inputScope }
     private func completed(_ entry: NestVisibleRecord) -> Bool { NestListTaskLink.completed(entry, rows: linkedRows) }
     private var entries: [NestVisibleRecord] {
         guard let parent, selected != nil else { return [] }
@@ -49,7 +53,7 @@ struct FixtureListsView: View {
             }
             if let selected {
                 Section {
-                    Button { parent = nil; title = "" } label: { Label("Все списки", systemImage: "chevron.left") }
+                    Button { parent = nil } label: { Label("Все списки", systemImage: "chevron.left") }
                     Text(selected.record.row.data.title).font(.title2.bold())
                     Text("\(entries.filter { completed($0) }.count) из \(entries.count) выполнено").font(.caption)
                     Button("Переименовать") { editing = selected }.disabled(blocked(selected))
@@ -117,7 +121,7 @@ struct FixtureListsView: View {
             } else {
                 Section(restTimer == nil ? "Семейные списки" : "Свои списки занятий") {
                     ForEach(lists) { list in
-                        Button { parent = list.id; title = "" } label: {
+                        Button { parent = list.id } label: {
                             HStack {
                                 Label(list.record.row.data.title, systemImage: "list.bullet.rectangle")
                                 Spacer()
@@ -128,23 +132,32 @@ struct FixtureListsView: View {
                 }.listRowBackground(NestTheme.surface)
             }
             Section(selected == nil ? "Новый список" : "Новый пункт") {
-                TextField("Название", text: $title).disabled(working || busy)
+                TextField("Название", text: Binding(get: { title }, set: { value in
+                    title = value; persistInput()
+                })).disabled(working || !inputLoaded)
                 Button("Добавить") {
                     let value = title
                     let target = selected?.id
+                    let id = draftID, key = draftKey
                     Task {
-                        await run { try await create(value, target); title = "" }
+                        await run {
+                            try attachmentFamily?.drafts.save(NestInputDraft(id: id, title: value), key: key)
+                            try await create(value, target, id)
+                            try? attachmentFamily?.drafts.clear(key: key)
+                            if draftKey == key { title = ""; draftID = UUID() }
+                        }
                     }
                 }.disabled(working || busy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selected?.status == .reviewNeeded)
             }.listRowBackground(NestTheme.surface)
         }
         .scrollContentBackground(.hidden).background { NestTheme.background.ignoresSafeArea() }
         .navigationTitle(heading)
+        .onChange(of: draftKey, initial: true) { _, _ in restoreInput() }
         .sheet(item: $moving) { record in
             if let attachmentFamily, let moveList {
                 FamilyListMoveEditor(family: attachmentFamily, record: record, rows: linkedRows) { destination in
                     try await moveList(record, destination)
-                    parent = nil; title = ""
+                    parent = nil
                 }
             }
         }
@@ -166,9 +179,29 @@ struct FixtureListsView: View {
             }
         }
     }
+    private func restoreInput() {
+        inputLoaded = false
+        defer { inputLoaded = true }
+        do {
+            if let saved = try attachmentFamily?.drafts.read(NestInputDraft.self, key: draftKey) {
+                title = saved.title; draftID = saved.id
+            } else { title = ""; draftID = UUID() }
+        } catch {
+            title = ""; draftID = UUID()
+            message = "Не удалось прочитать локальный черновик."
+        }
+    }
+    private func persistInput() {
+        guard inputLoaded, let store = attachmentFamily?.drafts else { return }
+        do {
+            if title.isEmpty { try store.clear(key: draftKey) }
+            else { try store.save(NestInputDraft(id: draftID, title: title), key: draftKey) }
+        } catch { message = "Не удалось сохранить черновик на устройстве." }
+    }
+
     private func blocked(_ record: NestVisibleRecord) -> Bool {
-        busy || working || record.status == .reviewNeeded || record.status == .awaitingCloudRead ||
-        NestListTaskLink.task(for: record, rows: linkedRows).map { $0.status == .reviewNeeded || $0.status == .awaitingCloudRead } == true
+        busy || working || record.status == .reviewNeeded ||
+        NestListTaskLink.task(for: record, rows: linkedRows).map { $0.status == .reviewNeeded } == true
     }
     private func run(_ action: () async throws -> Void) async {
         guard !working else { return }
