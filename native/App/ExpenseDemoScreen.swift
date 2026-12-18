@@ -78,6 +78,9 @@ final class ExpenseDemoModel: ObservableObject {
                 ledger = await store.snapshot()
             } catch { self.error = "Сохранено. Автоучёт требует проверки." }
             return true
+        } catch NestExpenseLedgerError.restoreConflict {
+            self.error = "Восстановление заблокировано: в приложении уже есть данные, отличающиеся от резервной копии. Существующие записи не изменены."
+            return false
         } catch { self.error = "Не сохранено: " + error.localizedDescription; return false }
     }
 }
@@ -123,6 +126,8 @@ struct ExpenseDemoScreen: View {
     @State private var restoreData: Data?
     @State private var restoreCount = 0
     @State private var confirmRestore = false
+    @State private var restoreMessage: String?
+    @State private var restoreFailed = false
     @State private var exportMessage: String?
     @State private var categoryFilter = "all"
     @State private var showAllOverviewRows = false
@@ -232,7 +237,10 @@ struct ExpenseDemoScreen: View {
                 let incoming = try JSONDecoder().decode(NestExpenseLedger.self, from: data).validated()
                 restoreData = data; restoreCount = incoming.expenses.count
                 confirmRestore = true
-            } catch { exportMessage = "Не удалось прочитать копию: " + error.localizedDescription }
+            } catch {
+                restoreFailed = true
+                restoreMessage = "Не удалось прочитать резервную копию: " + error.localizedDescription
+            }
         }
         .task { await model.load() }
         .onChange(of: phase) { _, next in if next == .active { Task { await model.load() } } }
@@ -629,16 +637,31 @@ struct ExpenseDemoScreen: View {
                 Text("CSV учитывает выбранный период, валюту, члена семьи, категорию и поиск. Подходит для Excel и Numbers.").font(.caption).foregroundStyle(.secondary)
                 Button("Сохранить полную копию расходов (JSON)") { exportBackup() }.disabled(model.busy)
                 Text("Все локальные расходы, платежи, бюджеты и корзина.").font(.caption).foregroundStyle(.secondary)
-                Button("Восстановить из JSON") { showingImport = true }.disabled(model.busy)
-                Text("Только в пустую базу. Существующие записи не перезаписываются.").font(.caption).foregroundStyle(.secondary)
+                Button("Восстановить из JSON") {
+                    restoreMessage = nil; restoreData = nil; restoreFailed = false
+                    showingImport = true
+                }.disabled(model.busy)
+                Text("Только в пустую базу или из полностью совпадающей копии. Существующие записи не перезаписываются.").font(.caption).foregroundStyle(.secondary)
+                if let restoreMessage {
+                    Label(restoreMessage, systemImage: restoreFailed ? "exclamationmark.shield" : "checkmark.circle")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(restoreFailed ? Color.orange : NestTheme.accent)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+                Color.clear.frame(height: 0)
                 .alert("Восстановить копию?", isPresented: $confirmRestore) {
                     Button("Восстановить") {
                         guard let data = restoreData else { return }
                         restoreData = nil
                         Task {
                             if await model.change({ try await $0.restoreEmpty(data) }) {
-                                exportMessage = "Копия восстановлена."
-                            } else { exportMessage = "Восстановление отклонено. База должна быть пустой или совпадать с копией." }
+                                restoreFailed = false
+                                restoreMessage = "Копия принята. Существующие записи не перезаписаны."
+                            } else {
+                                restoreFailed = true
+                                restoreMessage = model.error ?? "Восстановление не выполнено. Попробуйте снова."
+                                model.error = nil
+                            }
                         }
                     }
                     Button("Отмена", role: .cancel) { restoreData = nil }
