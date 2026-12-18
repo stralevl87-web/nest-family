@@ -7,13 +7,17 @@ struct FamilySpaceStrip: View {
         HStack(spacing: 6) {
             ForEach(NestFamilySpaces.spaces) { space in
                 Button { open(space) } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: space.icon).font(.title3)
-                        Text(space.title).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
+                    VStack(spacing: 5) {
+                        NestFolderGlyph(icon: space.id == "g" ? "house.fill" : "person.crop.circle.fill",
+                                        style: .family(space.id), size: 32)
+                        Text(space.title).font(.caption.weight(.medium))
+                            .foregroundStyle(Color.primary)
+                            .lineLimit(1).minimumScaleFactor(0.75)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .padding(.vertical, 4)
-                    .background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .padding(.vertical, 5)
+                    .background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(NestFolderStyle.family(space.id).ink.opacity(0.13), lineWidth: 1) }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -43,27 +47,57 @@ struct FamilySpaceFolderView: View {
     let deleteRecord: (NestVisibleRecord) async throws -> Void
     @State private var error: String?
 
+    private var categories: [NestSpaceCategory] {
+        NestCategoryLayout.resolved(space: space, layout: layouts.first { $0.space == space.id }, rows: rows)
+    }
+
+    private var listCounts: [String: Int] {
+        var counts: [String: Int] = [:]
+        for row in rows where row.record.row.data.type == "list" && row.record.row.data.deleted != true {
+            if let location = NestFamilySpaces.location(of: row.record), location.space == space.id {
+                counts[location.category, default: 0] += 1
+            }
+        }
+        return counts
+    }
+
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(NestCategoryLayout.resolved(space: space, layout: layouts.first { $0.space == space.id }, rows: rows)) { category in
-                    let location = NestSpaceLocation(space: space.id, category: category.id)
-                    Button { selectedCategory = category } label: {
-                        HStack {
-                            Label(category.title, systemImage: category.icon)
-                            Spacer()
-                            Text("\(NestFamilySpaces.lists(in: location, rows: rows).filter { $0.record.row.data.type == "list" }.count)")
-                                .foregroundStyle(.secondary).monospacedDigit()
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 12) {
+                        NestFolderGlyph(icon: space.id == "g" ? "house.fill" : "person.crop.circle.fill",
+                                        style: .family(space.id), size: 50)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(space.title).font(.title2.bold())
+                            Text("Семейная папка").font(.caption).foregroundStyle(.secondary)
                         }
-                        .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    .listRowBackground(NestTheme.surface)
+                        Spacer(minLength: 0)
+                        if attachmentFamily != nil {
+                            Button { editingCategories = true } label: {
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.headline).foregroundStyle(NestTheme.accent)
+                                    .frame(width: 44, height: 44)
+                                    .background(NestTheme.inset, in: RoundedRectangle(cornerRadius: 12))
+                            }.buttonStyle(.plain).accessibilityLabel("Настроить категории")
+                        }
+                    }
+                    .padding(14)
+                    .background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 18))
+
+                    let counts = listCounts
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 145, maximum: 280), spacing: 10, alignment: .top)], spacing: 10) {
+                        ForEach(categories) { category in
+                            Button { selectedCategory = category } label: {
+                                categoryCard(category, count: counts[category.id, default: 0])
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    if let error { Text(error).foregroundStyle(.red).font(.footnote) }
                 }
-                if attachmentFamily != nil {
-                    Button { editingCategories = true } label: { Label("Настроить категории", systemImage: "slider.horizontal.3") }
-                }
-                if let error { Text(error).foregroundStyle(.red) }
+                .padding(14)
+                .frame(maxWidth: 840)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
             .task {
                 guard let attachmentFamily else { return }
@@ -88,7 +122,7 @@ struct FamilySpaceFolderView: View {
                     busy: busy,
                     create: { title, parent, id in try await create(title, parent, parent == nil ? location : nil, id) },
                     update: update, remove: { deleting = $0 },
-                    heading: category.title, linkedRows: rows, defaultAssignee: ["a","d"].contains(space.id) ? space.id : "g", schedule: schedule, saveDetails: saveDetails, restTimer: category.id == "rest" || category.id == "leisure" ? restTimer : nil, attachmentFamily: attachmentFamily, moveList: moveList, inputScope: space.id + "-" + category.id
+                    heading: category.title, linkedRows: rows, defaultAssignee: ["a","d"].contains(space.id) ? space.id : "g", schedule: schedule, saveDetails: saveDetails, restTimer: category.id == "rest" || category.id == "leisure" ? restTimer : nil, attachmentFamily: attachmentFamily, moveList: moveList, inputScope: space.id + "-" + category.id, categoryStyleID: category.id, categoryIcon: category.icon
                 )
             }
             .toolbar {
@@ -107,6 +141,32 @@ struct FamilySpaceFolderView: View {
         #if os(macOS)
         .frame(minWidth: 560, minHeight: 480)
         #endif
+    }
+
+    private func categoryCard(_ category: NestSpaceCategory, count: Int) -> some View {
+        let style = NestFolderStyle.category(category.id)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                NestFolderGlyph(icon: category.icon, style: style, size: 40)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.medium))
+                    .foregroundStyle(style.ink).accessibilityHidden(true)
+            }
+            Text(category.title).font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 4) {
+                Image(systemName: "list.bullet").accessibilityHidden(true)
+                Text(String(count)).monospacedDigit()
+            }.font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
+        .background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 18))
+        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(style.ink.opacity(0.18), lineWidth: 1) }
+        .contentShape(RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(category.title + ", списков: " + String(count))
     }
 }
 
