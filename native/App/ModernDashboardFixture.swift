@@ -74,7 +74,7 @@ struct ModernDashboardFixture: View {
                 if family == nil {
                     ExpenseDemoScreen(quickAddRequest: $quickExpenseRequest, quickEntryActive: tab == 5)
                 } else if let model = family?.expenseModel {
-                    ExpenseDemoScreen(model: model)
+                    ExpenseDemoScreen(quickAddRequest: $quickExpenseRequest, quickEntryActive: tab == 5, model: model)
                 } else {
                     Text("Сеанс завершён. Войдите снова.")
                 }
@@ -107,9 +107,12 @@ struct ModernDashboardFixture: View {
             if phase == .active { Task { await load() } }
         }
         .onChange(of: quickExpenseRequest, initial: true) { _, request in
-            if family == nil && request != nil { tab = 5 }
+            if request != nil { tab = 5 }
         }
         .onOpenURL { url in
+            if family != nil, let group = NestWidgetRoute.owner(from: url) {
+                owner = group; selectedDate = Date(); tab = 0; return
+            }
             guard family == nil, url.scheme == "nest-family", url.host == "demo",
                   url.query == nil, url.fragment == nil, url.user == nil,
                   url.password == nil, url.port == nil,
@@ -412,6 +415,9 @@ struct ModernDashboardFixture: View {
             } else {
                 Section("Семейная синхронизация") {
                     Text(familyStatus).font(.footnote)
+                    if family?.persistenceWarning == true {
+                        Text("Не удалось сохранить вход в Keychain. После перезапуска может потребоваться авторизация.").font(.caption).foregroundStyle(.secondary)
+                    }
                     Text("В очереди: \(pending)")
                     Button("Обновить из облака") { Task { await familyAction(sync: false) } }.disabled(busy)
                     Button("Отправить изменения") { confirmSync = true }.disabled(busy || pending == 0 || conflict != nil)
