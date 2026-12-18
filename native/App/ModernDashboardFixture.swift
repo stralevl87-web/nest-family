@@ -32,6 +32,7 @@ struct ModernDashboardFixture: View {
     @State private var extrasRecord: NestVisibleRecord?
     @State private var deleting: NestVisibleRecord?
     @State private var listEditing: NestVisibleRecord?
+    @State private var selectedSpace: NestFamilySpace?
     @AppStorage("nest.modern.fixture.appearance") private var appearance = 0
     @State private var ready = false
     @Environment(\.scenePhase) private var scenePhase
@@ -70,7 +71,7 @@ struct ModernDashboardFixture: View {
                 }
             }.tabItem { Label("Расходы", systemImage: "wallet.bifold") }.tag(5)
             NavigationStack {
-                FixtureListsView(rows: rows, busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 })
+                FixtureListsView(rows: NestFamilySpaces.lists(in: nil, rows: rows), busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 }, saveDetails: saveListDetails)
                     .toolbarBackground(NestTheme.background, for: .navigationBar)
                     .toolbarBackground(.visible, for: .navigationBar)
                     .toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
@@ -130,6 +131,11 @@ struct ModernDashboardFixture: View {
             ExpandedFixtureEditor(record: record, defaultOwner: owner, defaultDate: day) { type, fields in
                 try await save(record, type: type, fields: fields)
             }
+        }
+        .sheet(item: $selectedSpace) { space in
+            FamilySpaceFolderView(space: space, rows: rows, busy: busy || !ready,
+                create: createSpaceList, update: updateList, saveDetails: saveListDetails,
+                deleteRecord: { try await setDeleted($0, deleted: true) })
         }
         .sheet(item: $listEditing) { record in
             FixtureRenameView(initial: record.record.row.data.title) { title in
@@ -222,6 +228,7 @@ struct ModernDashboardFixture: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 dateStrip
+                FamilySpaceStrip { selectedSpace = $0 }
                 familyFilter
                 NavigationLink {
                     backlog
@@ -628,6 +635,18 @@ struct ModernDashboardFixture: View {
         busy = true
         defer { busy = false }
         rows = try await access { try await $0.createList(title: title, parent: parent) }
+    }
+
+    private func createSpaceList(_ title: String, _ parent: String?, _ location: NestSpaceLocation?) async throws {
+        guard !busy, ready else { throw NestCloudError.invalidResponse }
+        busy = true; defer { busy = false }
+        rows = try await access { try await $0.createList(title: title, parent: parent, location: location) }
+    }
+
+    private func saveListDetails(_ record: NestVisibleRecord, _ details: NestListDetails) async throws {
+        guard !busy, ready else { throw NestCloudError.invalidResponse }
+        busy = true; defer { busy = false }
+        rows = try await access { try await $0.saveListDetails(of: record, details: details) }
     }
 
     private func updateList(_ record: NestVisibleRecord, _ title: String?, _ done: Bool?) async throws {
