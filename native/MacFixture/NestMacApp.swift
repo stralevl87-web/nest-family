@@ -4,14 +4,23 @@ import NestCore
 @main
 struct NestMacApp: App {
     var body: some Scene {
-        Window("NEST · Демо", id: "main") { MacDashboard() }
+        Window("NEST", id: "main") {
+            #if DEBUG
+            FamilyBetaGate(exit: {})
+            #else
+            Text("Требуется рабочая сборка NEST")
+            #endif
+        }
             .defaultSize(width: 1100, height: 760)
     }
 }
 
-/// Separate Mac prototype; uses only local synthetic workspace and no cloud.
+#if DEBUG
 @MainActor
-private struct MacDashboard: View {
+struct MacDashboard: View {
+    @ObservedObject var family: FamilyBetaSession
+    let exit: () -> Void
+    @Environment(\.scenePhase) private var phase
     @State private var workspace: NestLocalWorkspace?
     @State private var rows: [NestVisibleRecord] = []
     @State private var owner = "all"
@@ -54,16 +63,16 @@ private struct MacDashboard: View {
                 Label("Корзина", systemImage: "trash").tag("trash")
                 #if DEBUG
                 Label("Расходы", systemImage: "wallet.bifold").tag("expenses")
-                Label("Облачные расходы", systemImage: "icloud").tag("cloud-expenses")
                 #endif
             }.navigationTitle("NEST")
                 .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
         } detail: {
             #if DEBUG
             if page == "expenses" {
-                NavigationStack { ExpenseDemoScreen() }
-            } else if page == "cloud-expenses" {
-                NavigationStack { ExpenseConnectedGate() }
+                NavigationStack {
+                    if let model = family.expenseModel { ExpenseDemoScreen(model: model) }
+                    else { Text("Сеанс завершён. Войдите снова.") }
+                }
             } else {
                 taskDetail
             }
@@ -79,9 +88,16 @@ private struct MacDashboard: View {
                 Picker("Тема", selection: $appearance) {
                     Text("Системная").tag(0); Text("Светлая").tag(1); Text("Тёмная").tag(2)
                 }.pickerStyle(.menu).help("Оформление NEST")
+                Button("Выйти", action: exit).disabled(busy)
             }
         }
-        .task { await start() }
+        .task {
+            await start()
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
+                if phase == .active, page != "expenses", deleting == nil { await exchange() }
+            }
+        }
         .confirmationDialog("Переместить в корзину?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { row in
             Button("В корзину", role: .destructive) { perform { try await $0.setDeleted(of: row, deleted: true) } }
             Button("Отмена", role: .cancel) {}
@@ -154,29 +170,46 @@ private struct MacDashboard: View {
                     if visible.isEmpty { Text("Нет записей").foregroundStyle(.secondary) }
                 }
                 if let error { Text(error).foregroundStyle(.red).font(.footnote) }
-                Label("Изолированное демо · данные только на этом Mac", systemImage: "lock.shield").font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text(family.status).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Синхронизировать") { Task { await exchange() } }.disabled(busy || family.closed)
+                }
+                if let conflict = family.conflict {
+                    DisclosureGroup("Конфликт задачи — выберите версию") {
+                        Text(String(decoding: (conflict.stagedDraft ?? conflict.operation).payload, as: UTF8.self)).font(.caption).textSelection(.enabled)
+                        Text(String(decoding: conflict.rawResponse, as: UTF8.self)).font(.caption).textSelection(.enabled)
+                        HStack {
+                            Button("Оставить серверную") { resolve(conflict, remote: true) }
+                            Button("Оставить локальную") { resolve(conflict, remote: false) }
+                        }.disabled(busy)
+                    }
+                }
             }.padding(20).background(NestTheme.background)
     }
 
     private func start() async {
         guard workspace == nil, !busy else { return }
-        busy = true
-        defer { busy = false }
+        busy = true; defer { busy = false }
         do {
-            let session = try JSONDecoder().decode(NestSession.self, from: Data(#"{"access_token":"fixture","refresh_token":"fixture","expires_in":3600,"user":{"id":"00000000-0000-4000-8000-000000000501"}}"#.utf8))
-            let identity = try NestAccountIdentity(project: "https://fixture.supabase.co", authenticatedSession: session)
-            let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-                .appendingPathComponent("NESTMacSyntheticV1", isDirectory: true)
-            let active = NestLocalWorkspace(root: root, identity: identity)
-            var loaded = try await active.restore()
-            if loaded.isEmpty {
-                loaded = try await active.createTask(type: "task", fields: .init(title: "Проверить календарь", owner: "a", date: dateKey))
-                loaded = try await active.createTask(type: "task", fields: .init(title: "Купить продукты", owner: "g", date: dateKey))
-            }
-            rows = loaded
-            workspace = active
-            error = nil
+            rows = try await family.access { try await $0.restore() }
+            workspace = family.workspace
         } catch { self.error = error.localizedDescription }
+    }
+    private func exchange() async {
+        guard !busy, workspace != nil, !family.closed else { return }
+        busy = true; defer { busy = false }
+        do { rows = try await family.sync(); error = nil }
+        catch { self.error = error.localizedDescription; if family.closed { rows = []; workspace = nil } }
+    }
+    private func resolve(_ conflict: NestStoredConflict, remote: Bool) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do { rows = try await family.resolve(conflict, remote: remote); error = nil }
+            catch { self.error = error.localizedDescription }
+        }
     }
     private func add() {
         let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -190,12 +223,14 @@ private struct MacDashboard: View {
         }
     }
     private func perform(_ operation: @escaping (NestLocalWorkspace) async throws -> [NestVisibleRecord]) {
-        guard !busy, let workspace else { return }
+        guard !busy, workspace != nil, !family.closed else { return }
         busy = true
         Task {
             defer { busy = false }
-            do { rows = try await operation(workspace); error = nil }
+            do { rows = try await family.access(operation); error = nil }
             catch { self.error = error.localizedDescription }
         }
     }
 }
+
+#endif
