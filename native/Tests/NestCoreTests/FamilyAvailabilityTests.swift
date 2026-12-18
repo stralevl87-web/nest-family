@@ -6,13 +6,13 @@ final class FamilyAvailabilityTests: XCTestCase {
     private let calendar = NestCalendar.calendar(zone: TimeZone(identifier: "Europe/Minsk")!)
     private let owner = UUID()
 
-    func testTwoVisibilityOptionsAndMaskedTitle() {
-        XCTAssertEqual(Set(NestBusyVisibility.allCases.map(\.rawValue)), Set(["full","busy"]))
-        var block = NestBusyBlock(ownerID: owner, title: "Английский", firstDay: "2026-12-18", startMinute: 1035, endMinute: 1095)
-        XCTAssertEqual(block.displayTitle(for: UUID()), "Английский")
-        block.visibility = .busy
-        XCTAssertEqual(block.displayTitle(for: owner), "Английский")
-        XCTAssertEqual(block.displayTitle(for: UUID()), "Занят / занята")
+    func testSharedScheduleRoundTrip() throws {
+        let block = NestBusyBlock(ownerID: owner, title: "Английский", firstDay: "2026-12-18", startMinute: 1035, endMinute: 1095)
+        let data = try JSONEncoder().encode(block)
+        let decoded = try JSONDecoder().decode(NestBusyBlock.self, from: data)
+        XCTAssertEqual(decoded, block)
+        XCTAssertEqual(decoded.title, "Английский")
+        XCTAssertNil((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["visibility"])
         XCTAssertEqual(NestBusyBlock.timeLabel(1035), "17:15")
     }
 
