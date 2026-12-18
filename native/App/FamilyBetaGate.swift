@@ -132,15 +132,20 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
 
     func access(_ operation: (NestLocalWorkspace) async throws -> [NestVisibleRecord]) async throws -> [NestVisibleRecord] {
         guard !closed else { throw NestCloudError.sessionRejected }
-        let rows = try await operation(workspace)
-        try await inspect()
+        _ = try await operation(workspace)
+        guard !closed else { throw NestCloudError.sessionRejected }
+        let rows = try await currentProjection()
         publish(rows)
         return rows
     }
-    func inspect() async throws {
+    func inspect() async throws { _ = try await currentProjection() }
+
+    private func currentProjection() async throws -> [NestVisibleRecord] {
         let backup = try await workspace.backup()
+        guard !closed else { throw NestCloudError.sessionRejected }
         pending = backup.outbox.pending.count
         conflict = backup.outbox.conflict
+        return try NestOfflineProjection.rows(scope: identity.storageScope, snapshot: backup.snapshot, queue: backup.outbox)
     }
     private func checkScope() async throws -> UUID {
         guard !closed, let family = identity.familyID else { throw NestCloudError.unauthorized }
@@ -184,10 +189,10 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     func sync() async throws -> [NestVisibleRecord] {
         _ = try await checkScope()
         let result = try await workspace.syncCycle()
-        try await inspect()
-        status = result.conflict == nil ? "Подтверждено: \(result.accepted). В очереди: \(pending)." : "Обнаружен конфликт. Требуется выбор версии."
-        publish(result.rows)
-        return result.rows
+        let rows = try await currentProjection()
+        status = conflict == nil ? "Подтверждено: \(result.accepted). В очереди: \(pending)." : "Обнаружен конфликт. Требуется выбор версии."
+        publish(rows)
+        return rows
     }
     func resolve(_ reviewed: NestStoredConflict, remote: Bool) async throws -> [NestVisibleRecord] {
         let rows = try await refresh()
