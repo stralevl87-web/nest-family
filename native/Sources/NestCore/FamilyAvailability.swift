@@ -64,3 +64,9 @@ public struct NestBusyBlock: Codable, Equatable, Identifiable, Sendable {
         String(format: "%02d:%02d", minute / 60, minute % 60)
     }
 }
+
+public struct NestAvailabilityRecord: Codable, Identifiable, Sendable {
+    public let revision: Int
+    public let block: NestBusyBlock
+    public var id: UUID { block.id }
+}
