@@ -136,8 +136,11 @@ public actor NestLocalWorkspace {
         if let previous = existing.first(where: { $0.id == request.id }) {
             // If the app stopped after staging a new draft, never create a
             // second record when that same draft is reopened.
+            var expected = fields
+            expected.title = expected.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if type == "event" { expected.priority = "normal" } else { expected.end = "" }
             guard previous.record.row.data.type == type, previous.record.row.data.deleted != true,
-                  try NestTaskFields(record: previous.record) == fields else { throw NestCloudError.invalidResponse }
+                  try NestTaskFields(record: previous.record) == expected else { throw NestCloudError.invalidResponse }
             return existing
         }
         try await outbox.enqueue(request)
