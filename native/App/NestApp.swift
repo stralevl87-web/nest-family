@@ -253,7 +253,7 @@ private final class NestDemoLaunchDelegate: NSObject, UIApplicationDelegate {
         offlineDemo = args.contains("--offline-edit-fixture")
         familyPreview = args.contains("--family-preview")
         normalMode = args.contains("--normal-mode")
-        if normalMode || offlineDemo || familyPreview || args.contains("--test-hub") {
+        if !args.contains("--modern-ui-fixture") || normalMode || offlineDemo || familyPreview || args.contains("--test-hub") {
             defaults.removeObject(forKey: key)
             UserDefaults(suiteName: WidgetSnapshot.group)?.removeObject(forKey: "nest-demo-widget-summary-v1")
             UserDefaults(suiteName: WidgetSnapshot.group)?.removeObject(forKey: "nest-demo-workspace-enabled-v1")
@@ -273,7 +273,11 @@ private final class NestDemoLaunchDelegate: NSObject, UIApplicationDelegate {
             } else if offlineDemo {
                 OfflineEditFixture()
             } else {
-                NativeTestHub(initial: familyPreview ? .preview : modernDemo ? .demo : .menu)
+                if ProcessInfo.processInfo.arguments.contains("--test-hub") || familyPreview || ProcessInfo.processInfo.arguments.contains("--modern-ui-fixture") {
+                    NativeTestHub(initial: familyPreview ? .preview : modernDemo ? .demo : .menu)
+                } else {
+                    FamilyBetaGate(exit: {})
+                }
             }
             #else
             HomeView(store: store)
