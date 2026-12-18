@@ -22,7 +22,7 @@ struct ExpenseRefundEditor: View {
                     Text("Можно вернуть: " + ExpenseDemoCategories.money(available, original.currency))
                 }
                 Section("Возврат") {
-                    TextField("Сумма", text: $amount).keyboardType(.decimalPad)
+                    TextField("Сумма", text: $amount).nestExpenseDecimalInput()
                     Button("Весь остаток") { amount = NestExpenseInput.decimalString(available) }.disabled(available <= 0)
                     DatePicker("Дата", selection: $date, displayedComponents: .date)
                 }
@@ -43,9 +43,9 @@ struct ExpenseRefundEditor: View {
                     }
                 }.disabled(saving || model.busy || available <= 0 || (try? NestExpenseInput.minor(amount, currency: original.currency)) == nil)
             }.scrollContentBackground(.hidden).background(NestTheme.background)
-                .navigationTitle("Возврат").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle("Возврат").nestExpenseInlineTitle()
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
-        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(saving)
+        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU")).nestExpenseDismissGuard(saving).nestExpenseSheetSize()
     }
 }
 
@@ -63,7 +63,7 @@ struct ExpenseOccurrenceEditor: View {
             Form {
                 Text(event.rule.title)
                 Text("По плану: " + event.day).foregroundStyle(.secondary)
-                TextField("Сумма, " + event.rule.currency, text: $amount).keyboardType(.decimalPad)
+                TextField("Сумма, " + event.rule.currency, text: $amount).nestExpenseDecimalInput()
                 DatePicker("Оплачено", selection: $date, in: ...Date(), displayedComponents: .date)
                 Text("Изменение касается только этого платежа. Остальные сохраняют исходную сумму.").font(.caption)
                 if let error { Text(error).foregroundStyle(.red) }
@@ -80,9 +80,9 @@ struct ExpenseOccurrenceEditor: View {
                     }
                 }.disabled(saving || model.busy || (try? NestExpenseInput.minor(amount, currency: event.rule.currency)) == nil)
             }.scrollContentBackground(.hidden).background(NestTheme.background)
-                .navigationTitle("Подтверждение платежа").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle("Подтверждение платежа").nestExpenseInlineTitle()
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
-        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(saving)
+        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU")).nestExpenseDismissGuard(saving).nestExpenseSheetSize()
             .onAppear { if amount.isEmpty { amount = NestExpenseInput.decimalString(event.rule.minor) } }
     }
 }
@@ -113,9 +113,9 @@ struct ExpensePauseEditor: View {
                     }
                 }.disabled(saving || model.busy || ExpenseDemoModel.day(from) <= ExpenseDemoModel.day() || ExpenseDemoModel.day(through) < ExpenseDemoModel.day(from))
             }.scrollContentBackground(.hidden).background(NestTheme.background)
-                .navigationTitle("Пауза платежей").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle("Пауза платежей").nestExpenseInlineTitle()
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
-        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU")).interactiveDismissDisabled(saving)
+        }.tint(NestTheme.accent).environment(\.timeZone, ExpenseDemoModel.timeZone).environment(\.locale, Locale(identifier: "ru_RU")).nestExpenseDismissGuard(saving).nestExpenseSheetSize()
     }
 }
 #endif
