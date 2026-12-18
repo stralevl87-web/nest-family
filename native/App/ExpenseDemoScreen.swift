@@ -191,7 +191,7 @@ struct ExpenseDemoScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Демо · расходы только на этом iPhone").font(.caption).foregroundStyle(.secondary)
+                Text(NestExpensePlatform.demoLabel).font(.caption).foregroundStyle(.secondary)
                 sectionPicker
                 if let error = model.error { Text(error).font(.footnote).foregroundStyle(.red) }
                 if let exportMessage { Text(exportMessage).font(.footnote).foregroundStyle(.secondary) }
@@ -206,15 +206,15 @@ struct ExpenseDemoScreen: View {
                     default: regular
                     }
                 }
-            }.padding(16)
+            }.padding(16).nestExpenseContentWidth()
         }
         .background(NestTheme.background)
-        .navigationTitle("Расходы").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Расходы").nestExpenseInlineTitle()
         .tint(NestTheme.accent)
         .environment(\.timeZone, ExpenseDemoModel.timeZone)
         .environment(\.locale, Locale(identifier: "ru_RU"))
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: NestExpensePlatform.toolbarPlacement) {
                 Button { showAdd = true } label: { Image(systemName: "plus").frame(minWidth: 44, minHeight: 44) }
                     .accessibilityLabel("Новый расход").disabled(!model.ready || model.busy)
             }
@@ -269,7 +269,7 @@ struct ExpenseDemoScreen: View {
                 }.scrollContentBackground(.hidden).background(NestTheme.background)
                     .navigationTitle("Начало учёта")
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { showCoverage = false } } }
-            }.environment(\.timeZone, ExpenseDemoModel.timeZone)
+            }.environment(\.timeZone, ExpenseDemoModel.timeZone).nestExpenseSheetSize()
         }
         .sheet(isPresented: $showRule) { ExpenseDemoRuleEditor(model: model, currency: currency) }
         .sheet(item: $editingRule) { ExpenseDemoRuleEditor(model: model, currency: $0.currency, existing: $0) }
@@ -602,7 +602,7 @@ struct ExpenseDemoScreen: View {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Название, сумма, категория", text: $query)
-                        .focused($searchFocused).submitLabel(.search)
+                        .focused($searchFocused).nestExpenseSearchSubmit()
                         .onSubmit { searchFocused = false }
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill").frame(minWidth: 44, minHeight: 44) }
@@ -646,7 +646,7 @@ struct ExpenseDemoScreen: View {
                     Label(restoreMessage, systemImage: restoreFailed ? "exclamationmark.shield" : "checkmark.circle")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(restoreFailed ? Color.orange : NestTheme.accent)
-                        .accessibilityAddTraits(.updatesFrequently)
+                        .nestExpenseStatusAccessibility()
                 }
                 Color.clear.frame(height: 0)
                 .alert("Восстановить копию?", isPresented: $confirmRestore) {
