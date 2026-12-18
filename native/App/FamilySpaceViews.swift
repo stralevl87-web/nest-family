@@ -7,11 +7,11 @@ struct FamilySpaceStrip: View {
         HStack(spacing: 6) {
             ForEach(NestFamilySpaces.spaces) { space in
                 Button { open(space) } label: {
-                    VStack(spacing: 5) {
-                        Image(systemName: space.icon).font(.title2)
+                    VStack(spacing: 3) {
+                        Image(systemName: space.icon).font(.title3)
                         Text(space.title).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .padding(.vertical, 4)
                     .background(NestTheme.surface, in: RoundedRectangle(cornerRadius: 12))
                     .contentShape(Rectangle())
