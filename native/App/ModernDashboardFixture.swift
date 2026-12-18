@@ -15,6 +15,7 @@ struct ModernDashboardFixture: View {
         self.family = family; self.exit = exit; _quickExpenseRequest = quickExpenseRequest; _widgetOwner = widgetOwner
     }
     @State private var syncCadence = NestSyncCadence()
+    @State private var syncing = false
     @State private var familyStatus = ""
     @State private var pending = 0
     @State private var conflict: NestStoredConflict?
@@ -218,10 +219,10 @@ struct ModernDashboardFixture: View {
 
     private var notice: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(family == nil ? "Демо · данные только на устройстве" : "Семейная база · очередь: \(pending)", systemImage: "internaldrive")
+            Label(syncing ? "Синхронизация…" : pending > 0 ? "Сохранено локально · в очереди: \(pending)" : "Семейная база", systemImage: syncing ? "arrow.triangle.2.circlepath" : pending > 0 ? "internaldrive" : "checkmark.icloud")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if busy { ProgressView().accessibilityLabel("Загрузка") }
+            if syncing { ProgressView().controlSize(.small).accessibilityLabel("Синхронизация") }
             if let error {
                 Text(error).font(.footnote).foregroundStyle(.red)
                 Button("Повторить") { Task { if ready { await familyAction(sync: true) } else { await load() } } }
@@ -416,8 +417,8 @@ struct ModernDashboardFixture: View {
                         Text("Не удалось сохранить вход в Keychain. После перезапуска может потребоваться авторизация.").font(.caption).foregroundStyle(.secondary)
                     }
                     Text("В очереди: \(pending)")
-                    Button("Обновить из облака") { Task { await familyAction(sync: false) } }.disabled(busy)
-                    Button("Синхронизировать сейчас") { Task { await familyAction(sync: true) } }.disabled(busy || conflict != nil)
+                    Button("Обновить из облака") { Task { await familyAction(sync: false) } }.disabled(busy || syncing)
+                    Button("Синхронизировать сейчас") { Task { await familyAction(sync: true) } }.disabled(busy || syncing || conflict != nil)
                     if let conflict {
                         NavigationLink("Разрешить конфликт") {
                             familyConflict(conflict)
@@ -455,7 +456,7 @@ struct ModernDashboardFixture: View {
 
     private func taskRow(_ record: NestVisibleRecord, completed: Bool) -> some View {
         let item = record.record.row.data
-        let blocked = busy || record.status == .reviewNeeded || record.status == .awaitingCloudRead
+        let blocked = busy || record.status == .reviewNeeded
         return HStack(alignment: .center, spacing: 8) {
             if item.type == "task" {
                 Button {
@@ -548,7 +549,7 @@ struct ModernDashboardFixture: View {
 
     private func autoSyncTick() async {
         guard let family else { return }
-        let permitted = ready && !busy && !family.closed && scenePhase == .active && tab != 5 &&
+        let permitted = ready && !busy && !syncing && !family.closed && scenePhase == .active && tab != 5 &&
             editing == nil && !creating && listEditing == nil && extrasRecord == nil &&
             deleting == nil && conflict == nil && !showConflict
         if syncCadence.shouldRun(now: Date(), online: family.networkAvailable, pending: pending > 0, permitted: permitted) {
@@ -557,23 +558,32 @@ struct ModernDashboardFixture: View {
     }
 
     private func familyAction(sync: Bool) async {
-        guard let family, !busy, !family.closed else { return }
-        busy = true
-        defer { busy = false }
+        guard let family, !busy, !syncing, !family.closed else { return }
+        syncing = true
+        defer { syncing = false }
+        var failure: String?
         do {
-            if sync { rows = try await family.sync() }
-            else { rows = try await family.refresh() }
-            updateFamilyState(family)
-            error = nil
+            if sync { _ = try await family.sync() }
+            else { _ = try await family.refresh() }
             syncCadence.completed(now: Date(), success: true)
         } catch {
+            failure = error.localizedDescription
             syncCadence.completed(now: Date(), success: false)
-            self.error = error.localizedDescription
-            if family.closed { rows = []; ready = false }
-            else if let current = try? await family.workspace.restore() { rows = current }
-            try? await family.inspect()
+        }
+        // A user may have saved another draft while HTTP was in flight.
+        // Reproject the durable local store, never assign the old network result.
+        while busy && !family.closed {
+            do { try await Task.sleep(nanoseconds: 20_000_000) } catch { return }
+        }
+        guard !family.closed else { rows = []; ready = false; return }
+        busy = true; defer { busy = false }
+        do {
+            rows = try await family.access { try await $0.restore() }
             updateFamilyState(family)
-            familyStatus = "Не подтверждено: " + error.localizedDescription
+            error = failure
+            if let failure { familyStatus = "Локальные изменения сохранены. " + failure }
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 
@@ -587,7 +597,7 @@ struct ModernDashboardFixture: View {
             }.listRowBackground(NestTheme.surface)
             Section {
                 Text("Выбирается вся запись. Обе версии сохраняются в истории. Если серверная версия уже изменилась, выбор будет отклонён.")
-                Button("Выбрать версию") { showConflict = true }.disabled(busy || conflict == nil)
+                Button("Выбрать версию") { showConflict = true }.disabled(busy || syncing || conflict == nil)
                     .alert("Какую версию оставить?", isPresented: $showConflict) {
                         Button("Серверную") { Task { await resolveFamily(reviewed, remote: true) } }
                         Button("Локальную", role: .destructive) { Task { await resolveFamily(reviewed, remote: false) } }
@@ -599,7 +609,7 @@ struct ModernDashboardFixture: View {
     }
 
     private func resolveFamily(_ reviewed: NestStoredConflict, remote: Bool) async {
-        guard let family, !busy else { return }
+        guard let family, !busy, !syncing else { return }
         busy = true
         defer { busy = false }
         do {
