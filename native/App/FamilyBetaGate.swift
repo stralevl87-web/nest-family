@@ -96,7 +96,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
                 guard let old = stored.session.user?.id, let new = auth.user?.id,
                     UUID(uuidString: old) != nil, UUID(uuidString: old) == UUID(uuidString: new)
                 else { throw NestCloudError.sessionRejected }
-                stored = NestStoredSession(session: auth)
+                stored = try stored.renewed(with: auth)
                 _ = save(stored)
             }
             return try await open(cloud: cloud, stored: stored)
@@ -104,23 +104,50 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
             forgetSession(); throw NestCloudError.sessionRejected
         } catch NestCloudError.unauthorized {
             forgetSession(); throw NestCloudError.unauthorized
+        } catch let error as URLError where offlineError(error) {
+            guard let family = stored.offlineFamily() else { throw error }
+            return try await open(cloud: cloud, stored: stored, cachedFamily: family)
         }
     }
-    private static func open(cloud: NestCloud, stored: NestStoredSession) async throws -> FamilyBetaSession {
+    private static func offlineError(_ error: URLError) -> Bool {
+        [.notConnectedToInternet, .networkConnectionLost, .timedOut,
+         .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+         .internationalRoamingOff, .dataNotAllowed].contains(error.code)
+    }
+    private static func open(cloud: NestCloud, stored: NestStoredSession, cachedFamily: UUID? = nil) async throws -> FamilyBetaSession {
         let auth = stored.session
-        let family = try await cloud.familyScope(token: auth.accessToken)
+        let family: UUID
+        let raw: Data?
+        let verified: NestStoredSession
+        if let cachedFamily {
+            guard stored.offlineFamily() == cachedFamily else { throw NestCloudError.unauthorized }
+            family = cachedFamily; raw = nil; verified = stored
+        } else {
+            family = try await cloud.familyScope(token: auth.accessToken)
+            guard stored.verifiedFamilyID == nil || stored.verifiedFamilyID == family
+            else { throw NestCloudError.unauthorized }
+            raw = try await cloud.readScoped(family: family, token: auth.accessToken)
+            verified = stored.markingVerifiedFamily(family)
+        }
         let identity = try NestAccountIdentity(project: project, authenticatedSession: auth, familyID: family)
-        let raw = try await cloud.readScoped(family: family, token: auth.accessToken)
-        let transport = try NestPreparedCloudTransport.scoped(cloud: cloud, identity: identity, stored: stored)
+        let transport = try NestPreparedCloudTransport.scoped(cloud: cloud, identity: identity, stored: verified)
         let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             .appendingPathComponent("NestFamilyWorkspaceV2", isDirectory: true)
         let workspace = NestLocalWorkspace(root: root, identity: identity, transport: transport)
-        let rows = try await workspace.acceptRead(raw)
-        let result = FamilyBetaSession(identity: identity, workspace: workspace, cloud: cloud, transport: transport, session: stored, drafts: NestDraftStore(root: root, identity: identity))
+        let rows: [NestVisibleRecord]
+        if let raw {
+            rows = try await workspace.acceptRead(raw)
+        } else {
+            let backup = try await workspace.backup()
+            guard backup.snapshot != nil else { throw NestCloudError.invalidResponse }
+            rows = try backup.preview(identity: identity)
+        }
+        let result = FamilyBetaSession(identity: identity, workspace: workspace, cloud: cloud, transport: transport, session: verified, drafts: NestDraftStore(root: root, identity: identity))
         try await result.inspect()
         guard let id = auth.user?.id, let account = UUID(uuidString: id) else { throw NestCloudError.unauthorized }
         result.expenseModel = ExpenseDemoModel(familySession: result, family: family, account: account)
-        result.persistenceWarning = !save(stored)
+        if cachedFamily == nil { result.persistenceWarning = !save(verified) }
+        else { result.status = "Офлайн · локальная семейная копия" }
         result.publish(rows)
         return result
     }
@@ -161,12 +188,15 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
             do {
                 let next = try await cloud.refresh(refreshToken: session.session.refreshToken)
                 guard !closed, identity.matchesRenewal(next) else { await close(); throw NestCloudError.sessionRejected }
-                session = .init(session: next)
+                session = try session.renewed(with: next)
                 persistenceWarning = !Self.save(session)
                 try await transport.installRenewedSession(session)
             } catch NestCloudError.sessionRejected {
                 await close()
                 throw NestCloudError.sessionRejected
+            } catch NestCloudError.unauthorized {
+                await close()
+                throw NestCloudError.unauthorized
             }
         }
         do {
@@ -176,6 +206,11 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         } catch NestCloudError.unauthorized {
             await close()
             throw NestCloudError.unauthorized
+        }
+        if session.verifiedFamilyID != family ||
+            session.familyVerifiedAt.map({ Date().timeIntervalSince($0) >= 12 * 3600 }) != false {
+            session = session.markingVerifiedFamily(family)
+            persistenceWarning = !Self.save(session)
         }
         return family
     }
