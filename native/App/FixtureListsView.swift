@@ -9,6 +9,9 @@ struct FixtureListsView: View {
     let create: (String, String?) async throws -> Void
     let update: (NestVisibleRecord, String?, Bool?) async throws -> Void
     let remove: (NestVisibleRecord) -> Void
+    var heading = "Списки"
+    var saveDetails: ((NestVisibleRecord, NestListDetails) async throws -> Void)? = nil
+    @State private var detailRecord: NestVisibleRecord?
     @State private var parent: String?
     @State private var title = ""
     @State private var editing: NestVisibleRecord?
@@ -50,9 +53,23 @@ struct FixtureListsView: View {
                             }.buttonStyle(.borderless).disabled(blocked(entry))
                                 .accessibilityLabel("Изменить выполнение: " + entry.record.row.data.title)
                             Button { editing = entry } label: {
-                                Text(entry.record.row.data.title).strikethrough(entry.record.row.data.done == true)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(entry.record.row.data.title).strikethrough(entry.record.row.data.done == true)
+                                    if let details = try? NestListDetails(record: entry.record) {
+                                        if !details.notes.isEmpty { Text(details.notes).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                                        if let minutes = details.minutes { Text("\(minutes) мин").font(.caption).foregroundStyle(.secondary) }
+                                    }
+                                }
                             }.buttonStyle(.borderless).disabled(blocked(entry))
                             Spacer()
+                            if let url = (try? NestListDetails(record: entry.record))?.webURL {
+                                Link(destination: url) { Image(systemName: "link").frame(minWidth: 32, minHeight: 44) }
+                                    .accessibilityLabel("Открыть ссылку")
+                            }
+                            if saveDetails != nil {
+                                Button { detailRecord = entry } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 32, minHeight: 44) }
+                                    .buttonStyle(.borderless).disabled(blocked(entry)).accessibilityLabel("Заметка, ссылка и длительность")
+                            }
                             if entry.status != .cloudCopy { Image(systemName: "internaldrive").foregroundStyle(.secondary) }
                             #if os(macOS)
                             Button(role: .destructive) { remove(entry) } label: { Image(systemName: "trash") }
@@ -89,7 +106,12 @@ struct FixtureListsView: View {
             }.listRowBackground(NestTheme.surface)
         }
         .scrollContentBackground(.hidden).background { NestTheme.background.ignoresSafeArea() }
-        .navigationTitle("Списки")
+        .navigationTitle(heading)
+        .sheet(item: $detailRecord) { record in
+            if let saveDetails {
+                FamilyListDetailsEditor(record: record) { details in try await saveDetails(record, details) }
+            }
+        }
         .sheet(item: $editing) { item in
             FixtureRenameView(initial: item.record.row.data.title) { value in
                 try await update(item, value, nil)
