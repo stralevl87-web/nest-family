@@ -18,7 +18,7 @@ public enum NestMonthGrid {
         let offset = (c.component(.weekday, from: first) + 5) % 7
         let length = ((offset + range.count + 6) / 7) * 7
         let candidates = rows.filter { $0.valid && ["task","event"].contains($0.data.type)
-            && $0.data.deleted != true && (owner == "all" || $0.data.group == owner) }
+            && $0.data.deleted != true && NestCalendar.matchesOwner($0.data.group, filter: owner) }
         return (0..<length).compactMap { index in
             guard let d = c.date(byAdding: .day, value: index - offset, to: first) else { return nil }
             let key = NestCalendar.key(d, calendar: c)
