@@ -215,11 +215,13 @@ struct FamilyBetaGate: View {
     @State private var error: String?
     @State private var attemptedRestore = false
     @State private var quickExpenseRequest: UUID?
+    @State private var widgetOwner: String?
     var body: some View {
         Group { content }
             .task { await restoreOnce() }
             .onOpenURL { url in
                 if NestExpenseQuickRoute.matches(url) { quickExpenseRequest = UUID() }
+                else if let owner = NestWidgetRoute.owner(from: url) { widgetOwner = owner }
             }
     }
     private var content: some View {
@@ -227,11 +229,13 @@ struct FamilyBetaGate: View {
             #if os(iOS)
             ModernDashboardFixture(family: account, exit: {
                 Task { await account.close(); self.account = nil; exit() }
-            }, quickExpenseRequest: $quickExpenseRequest)
+            }, quickExpenseRequest: $quickExpenseRequest, widgetOwner: $widgetOwner)
+                .onReceive(account.$closed) { closed in if closed { self.account = nil } }
             #elseif os(macOS)
             MacDashboard(family: account, exit: {
                 Task { await account.close(); self.account = nil; exit() }
             })
+            .onReceive(account.$closed) { closed in if closed { self.account = nil } }
             #endif
         } else {
             NavigationStack {
