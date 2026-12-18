@@ -128,18 +128,23 @@ public actor NestLocalWorkspace {
         try await change(selected) { try $0.edit(title: title, notes: notes) }
     }
 
-    public func createTask(type: String, fields: NestTaskFields) async throws -> [NestVisibleRecord] {
+    public func createTask(type: String, fields: NestTaskFields, id: UUID = UUID()) async throws -> [NestVisibleRecord] {
         try await lockLocal()
         defer { busy = false }
-        let request = try fields.create(type: type)
-        guard !(try await visible()).contains(where: { $0.id == request.id }) else {
-            throw NestCloudError.invalidResponse
+        let request = try fields.create(type: type, id: id)
+        let existing = try await visible()
+        if let previous = existing.first(where: { $0.id == request.id }) {
+            // If the app stopped after staging a new draft, never create a
+            // second record when that same draft is reopened.
+            guard previous.record.row.data.type == type, previous.record.row.data.deleted != true,
+                  try NestTaskFields(record: previous.record) == fields else { throw NestCloudError.invalidResponse }
+            return existing
         }
         try await outbox.enqueue(request)
         return try await visible()
     }
 
-    public func createList(title: String, parent: String? = nil, location: NestSpaceLocation? = nil) async throws -> [NestVisibleRecord] {
+    public func createList(title: String, parent: String? = nil, location: NestSpaceLocation? = nil, id: UUID = UUID()) async throws -> [NestVisibleRecord] {
         try await lockLocal()
         defer { busy = false }
         let rows = try await visible()
@@ -148,8 +153,14 @@ public actor NestLocalWorkspace {
                 $0.record.row.data.deleted != true && $0.status != .reviewNeeded })
             else { throw NestCloudError.invalidResponse }
         }
-        let request = try NestListFields.create(title: title, parent: parent, location: location)
-        guard !rows.contains(where: { $0.id == request.id }) else { throw NestCloudError.invalidResponse }
+        let request = try NestListFields.create(title: title, parent: parent, location: location, id: id)
+        if let previous = rows.first(where: { $0.id == request.id }) {
+            guard previous.record.row.data.type == (parent == nil ? "list" : "entry"),
+                  previous.record.row.data.deleted != true, previous.record.row.data.parent == parent,
+                  previous.record.row.data.title == title.trimmingCharacters(in: .whitespacesAndNewlines),
+                  NestFamilySpaces.location(of: previous.record) == location else { throw NestCloudError.invalidResponse }
+            return rows
+        }
         try await outbox.enqueue(request)
         return try await visible()
     }
