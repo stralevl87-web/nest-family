@@ -24,6 +24,7 @@ targets:
       - App/ExpensePlatform.swift
       - App/NestTheme.swift
       - App/FixtureListsView.swift
+      - App/ExpandedFixtureEditor.swift
       - App/FamilySpaceViews.swift
       - App/FamilyCategoryEditor.swift
       - App/FamilyAttachmentView.swift
