@@ -196,6 +196,21 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         guard !closed else { throw NestCloudError.sessionRejected }
         return reply
     }
+    func readAvailability() async throws -> [NestAvailabilityRecord] {
+        guard let scope = identity.familyID else { throw NestCloudError.unauthorized }
+        let rpc = try await expenseTransport(family: scope)
+        let records = try await rpc.readAvailability()
+        guard !closed else { throw NestCloudError.sessionRejected }
+        return records
+    }
+
+    func writeAvailability(id: UUID, base: Int, block: NestBusyBlock?) async throws {
+        guard let scope = identity.familyID else { throw NestCloudError.unauthorized }
+        let rpc = try await expenseTransport(family: scope)
+        _ = try await rpc.writeAvailability(id: id, base: base, block: block)
+        guard !closed else { throw NestCloudError.sessionRejected }
+    }
+
     func close() async {
         closed = true
         Self.forgetSession()
