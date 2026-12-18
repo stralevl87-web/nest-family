@@ -18,7 +18,7 @@ struct ExpenseRefundEditor: View {
         NavigationStack {
             Form {
                 Section("Исходная покупка") {
-                    Text(original.note.isEmpty ? ExpenseDemoCategories.name(original.category) : original.note)
+                    Text(original.note.isEmpty ? model.categoryName(original.category) : original.note)
                     Text("Можно вернуть: " + ExpenseDemoCategories.money(available, original.currency))
                 }
                 Section("Возврат") {
