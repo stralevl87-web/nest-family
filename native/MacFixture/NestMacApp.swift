@@ -230,7 +230,7 @@ struct MacDashboard: View {
                     Text(page == "trash" ? "Корзина" : page == "search" ? "Поиск" : page == "undated" ? "Без срока" : page == "calendar" ? "Календарь" : "День")
                         .font(.largeTitle.bold())
                     Spacer()
-                    if busy { ProgressView().controlSize(.small) }
+                    if syncing { ProgressView().controlSize(.small) }
                 }
                 if page == "today" {
                     FamilySpaceStrip { selectedSpace = $0 }
@@ -318,7 +318,7 @@ struct MacDashboard: View {
                 if let error { Text(error).foregroundStyle(.red).font(.footnote) }
                 if family.persistenceWarning { Text("Вход не сохранён в Keychain. После перезапуска может потребоваться авторизация.").font(.caption).foregroundStyle(.secondary) }
                 HStack {
-                    Text(syncing ? "Синхронизация…" : family.pending > 0 ? "Сохранено локально · в очереди: \(family.pending)" : family.status).font(.caption).foregroundStyle(.secondary)
+                    Text(!family.networkAvailable ? "Офлайн · локальная копия" : syncing ? "Синхронизация…" : family.pending > 0 ? "Сохранено локально · в очереди: \(family.pending)" : family.status).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button("Синхронизировать") { Task { await exchange() } }.disabled(busy || syncing || family.closed)
                 }
@@ -348,7 +348,7 @@ struct MacDashboard: View {
     }
     private func autoSyncTick() async {
         let permitted = !busy && !syncing && workspace != nil && !family.closed && phase == .active &&
-            page != "expenses" && deleting == nil && renaming == nil && family.conflict == nil
+            deleting == nil && renaming == nil && family.conflict == nil
         if syncCadence.shouldRun(now: Date(), online: family.networkAvailable, pending: family.pending > 0, permitted: permitted) {
             await exchange()
         }
