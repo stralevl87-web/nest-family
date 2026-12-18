@@ -117,7 +117,7 @@ struct MacDashboard: View {
         } message: { row in Text(row.record.row.data.title) }
         .sheet(item: $selectedSpace) { space in
             FamilySpaceFolderView(space: space, rows: rows, busy: busy || workspace == nil,
-                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry,
+                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry, restTimer: family.restTimer,
                 deleteRecord: deleteSpaceRecord)
         }
         .sheet(item: $renaming) { row in
@@ -215,7 +215,10 @@ struct MacDashboard: View {
                     if workspace != nil, family.dayProfile.isEmpty {
                         DayProfileChoice { profile in family.selectDayProfile(profile); owner = family.personalFilter; newOwner = profile }
                     }
-                    if workspace != nil { FamilyAvailabilityPanel(family: family, day: dateKey) }
+                    if workspace != nil {
+                        RestTimerPanel(controller: family.restTimer)
+                        FamilyAvailabilityPanel(family: family, day: dateKey)
+                    }
                 }
                 if page != "trash" {
                     HStack {
