@@ -37,7 +37,7 @@ struct MacDashboard: View {
     @State private var selectedSpace: NestFamilySpace?
     @AppStorage("nest.mac.fixture.appearance") private var appearance = 0
 
-    private let names = ["a":"Алексей","d":"Диана","g":"Общие","all":"Все"]
+    private let names = ["a":"Алексей","d":"Диана","g":"Общие","all":"Все","a+g":"Мои + общие","d+g":"Мои + общие"]
     private var dateKey: String { NestCalendar.key(day) }
     private var agenda: [NestOccurrence] {
         NestCalendar.agenda(rows.map { $0.record.row }, day: dateKey, owner: owner)
@@ -49,7 +49,7 @@ struct MacDashboard: View {
             return rows.filter { row in
                 let item = row.record.row.data
                 return item.type == "task" && item.deleted != true && (item.date ?? "").isEmpty &&
-                    (owner == "all" || owner == item.group)
+                    NestCalendar.matchesOwner(item.group, filter: owner)
             }.sorted { NestCalendar.precedes($0.record.row, completed: $0.record.row.data.done == true, $1.record.row, otherCompleted: $1.record.row.data.done == true) }
         }
         let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
@@ -136,6 +136,9 @@ struct MacDashboard: View {
                     Text("Тёмная").tag(2)
                 }
             }
+            Section("Мой профиль") {
+                DayProfileChoice(current: family.dayProfile) { profile in family.selectDayProfile(profile); owner = family.personalFilter; newOwner = profile }
+            }
             Section("Семейная база") {
                 Text(family.status)
                 Button("Синхронизировать") { Task { await exchange() } }.disabled(busy || family.closed)
@@ -209,12 +212,15 @@ struct MacDashboard: View {
                 }
                 if page == "today" {
                     FamilySpaceStrip { selectedSpace = $0 }
+                    if workspace != nil, family.dayProfile.isEmpty {
+                        DayProfileChoice { profile in family.selectDayProfile(profile); owner = family.personalFilter; newOwner = profile }
+                    }
                     if workspace != nil { FamilyAvailabilityPanel(family: family, day: dateKey) }
                 }
                 if page != "trash" {
                     HStack {
                         Picker("Для кого", selection: $owner) {
-                            ForEach(["all","a","d","g"], id: \.self) { key in Text(names[key] ?? key).tag(key) }
+                            ForEach(family.personalFilter == "all" ? ["all","a","d","g"] : [family.personalFilter,"all","a","d","g"], id: \.self) { key in Text(names[key] ?? key).tag(key) }
                         }.pickerStyle(.segmented)
                         if page == "today" {
                             DatePicker("Дата", selection: $day, displayedComponents: .date).labelsHidden()
@@ -309,6 +315,8 @@ struct MacDashboard: View {
         do {
             rows = try await family.access { try await $0.restore() }
             workspace = family.workspace
+            owner = family.personalFilter
+            if !family.dayProfile.isEmpty { newOwner = family.dayProfile }
         } catch { self.error = error.localizedDescription }
     }
     private func exchange() async {
