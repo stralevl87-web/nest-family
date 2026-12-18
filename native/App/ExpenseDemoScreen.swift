@@ -746,7 +746,7 @@ struct ExpenseDemoScreen: View {
                             Text(rule.title).font(.subheadline.weight(.medium)); Spacer(); Text(money(rule.minor))
                             if rule.end == nil || rule.end! > today {
                                 Menu {
-                                    if rule.start <= today { Button("Изменить будущие платежи") { editingRule = rule } }
+                                    Button("Изменить будущие платежи") { editingRule = rule }
                                     Button("Пауза") { pausing = rule }
                                     if rule.start <= today { Button("Завершить", role: .destructive) { ending = rule } }
                                 } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44) }
