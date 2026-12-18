@@ -119,8 +119,6 @@ struct NestDemoSummaryWidget: Widget {
 @main struct NestWidgetBundle: WidgetBundle {
     var body: some Widget {
         NestSummaryWidget()
-        #if DEBUG
         NestExpenseQuickWidget()
-        #endif
     }
 }
