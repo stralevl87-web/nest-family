@@ -32,6 +32,7 @@ struct MacDashboard: View {
     @State private var query = ""
     @State private var busy = false
     @State private var syncCadence = NestSyncCadence()
+    @State private var syncing = false
     @State private var error: String?
     @State private var deleting: NestVisibleRecord?
     @State private var renaming: NestVisibleRecord?
@@ -148,7 +149,7 @@ struct MacDashboard: View {
             }
             Section("Семейная база") {
                 Text(family.status)
-                Button("Синхронизировать") { Task { await exchange() } }.disabled(busy || family.closed)
+                Button("Синхронизировать") { Task { await exchange() } }.disabled(busy || syncing || family.closed)
                 if let error { Text(error).foregroundStyle(.red) }
                 if family.persistenceWarning { Text("После перезапуска может потребоваться повторный вход.") }
                 if let conflict = family.conflict {
@@ -308,9 +309,9 @@ struct MacDashboard: View {
                 if let error { Text(error).foregroundStyle(.red).font(.footnote) }
                 if family.persistenceWarning { Text("Вход не сохранён в Keychain. После перезапуска может потребоваться авторизация.").font(.caption).foregroundStyle(.secondary) }
                 HStack {
-                    Text(family.status).font(.caption).foregroundStyle(.secondary)
+                    Text(syncing ? "Синхронизация…" : family.pending > 0 ? "Сохранено локально · в очереди: \(family.pending)" : family.status).font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Синхронизировать") { Task { await exchange() } }.disabled(busy || family.closed)
+                    Button("Синхронизировать") { Task { await exchange() } }.disabled(busy || syncing || family.closed)
                 }
                 if let conflict = family.conflict {
                     DisclosureGroup("Конфликт задачи — выберите версию") {
@@ -336,7 +337,7 @@ struct MacDashboard: View {
         } catch { self.error = error.localizedDescription }
     }
     private func autoSyncTick() async {
-        let permitted = !busy && workspace != nil && !family.closed && phase == .active &&
+        let permitted = !busy && !syncing && workspace != nil && !family.closed && phase == .active &&
             page != "expenses" && deleting == nil && renaming == nil && family.conflict == nil
         if syncCadence.shouldRun(now: Date(), online: family.networkAvailable, pending: family.pending > 0, permitted: permitted) {
             await exchange()
@@ -344,22 +345,29 @@ struct MacDashboard: View {
     }
 
     private func exchange() async {
-        guard !busy, workspace != nil, !family.closed else { return }
-        busy = true; defer { busy = false }
+        guard !busy, !syncing, workspace != nil, !family.closed else { return }
+        syncing = true; defer { syncing = false }
+        var failure: String?
         do {
-            rows = try await family.sync()
-            error = nil
+            _ = try await family.sync()
             syncCadence.completed(now: Date(), success: true)
         } catch {
+            failure = error.localizedDescription
             syncCadence.completed(now: Date(), success: false)
-            self.error = error.localizedDescription
-            if family.closed { rows = []; workspace = nil }
-            else if let current = try? await family.workspace.restore() { rows = current }
-            try? await family.inspect()
         }
+        while busy && !family.closed {
+            do { try await Task.sleep(nanoseconds: 20_000_000) } catch { return }
+        }
+        guard !family.closed else { rows = []; workspace = nil; return }
+        busy = true; defer { busy = false }
+        do {
+            rows = try await family.access { try await $0.restore() }
+            error = failure
+        } catch { self.error = error.localizedDescription }
     }
+
     private func resolve(_ conflict: NestStoredConflict, remote: Bool) {
-        guard !busy else { return }
+        guard !busy, !syncing else { return }
         busy = true
         Task {
             defer { busy = false }
