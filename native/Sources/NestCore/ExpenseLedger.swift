@@ -213,10 +213,20 @@ public actor NestExpenseStore {
     public func replaceFutureRule(_ oldID: UUID, with replacement: NestExpenseRule, today: String) throws {
         guard NestExpenseCalendar.date(today) != nil, replacement.start > today,
               let index = value.rules.firstIndex(where: { $0.id == oldID }),
-              value.rules[index].start <= today, value.rules[index].end == nil || value.rules[index].end! > today
+              value.rules[index].end == nil || value.rules[index].end! > today
         else { throw NestExpenseLedgerError.invalidState }
         var next = value
-        next.rules[index] = try next.rules[index].ending(on: today)
+        if next.rules[index].start > today {
+            // A rule not yet started can be replaced if it has no recorded
+            // occurrence or skip identity. Never orphan referenced history.
+            let prefix = oldID.uuidString.lowercased() + ":"
+            guard !next.expenses.contains(where: { $0.recurringKey?.hasPrefix(prefix) == true }),
+                  !next.skipped.contains(where: { $0.hasPrefix(prefix) })
+            else { throw NestExpenseLedgerError.invalidState }
+            next.rules.remove(at: index)
+        } else {
+            next.rules[index] = try next.rules[index].ending(on: today)
+        }
         next.rules.append(replacement)
         try commit(next)
     }
