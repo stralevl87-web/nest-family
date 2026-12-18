@@ -185,49 +185,65 @@ struct MacDashboard: View {
     }
 
     private func createList(_ title: String, _ parent: String?, _ id: UUID) async throws {
-        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        guard workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        while busy { try await Task.sleep(nanoseconds: 20_000_000) }
+        guard workspace != nil, !family.closed else { throw NestCloudError.sessionRejected }
         busy = true; defer { busy = false }
         rows = try await family.access { try await $0.createList(title: title, parent: parent, id: id) }
     }
 
     private func createSpaceList(_ title: String, _ parent: String?, _ location: NestSpaceLocation?, _ id: UUID) async throws {
-        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        guard workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        while busy { try await Task.sleep(nanoseconds: 20_000_000) }
+        guard workspace != nil, !family.closed else { throw NestCloudError.sessionRejected }
         busy = true; defer { busy = false }
         rows = try await family.access { try await $0.createList(title: title, parent: parent, location: location, id: id) }
     }
 
     private func moveSpaceList(_ record: NestVisibleRecord, _ location: NestSpaceLocation?) async throws {
-        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        guard workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        while busy { try await Task.sleep(nanoseconds: 20_000_000) }
+        guard workspace != nil, !family.closed else { throw NestCloudError.sessionRejected }
         busy = true; defer { busy = false }
         rows = try await family.access { try await $0.moveList(record, to: location) }
     }
 
     private func saveListDetails(_ record: NestVisibleRecord, _ details: NestListDetails) async throws {
-        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        guard workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        while busy { try await Task.sleep(nanoseconds: 20_000_000) }
+        guard workspace != nil, !family.closed else { throw NestCloudError.sessionRejected }
         busy = true; defer { busy = false }
         rows = try await family.access { try await $0.saveListDetails(of: record, details: details) }
     }
 
     private func deleteSpaceRecord(_ record: NestVisibleRecord) async throws {
-        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        guard workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        while busy { try await Task.sleep(nanoseconds: 20_000_000) }
+        guard workspace != nil, !family.closed else { throw NestCloudError.sessionRejected }
         busy = true; defer { busy = false }
         rows = try await family.access { try await $0.setDeleted(of: record, deleted: true) }
     }
 
     private func scheduleEntry(_ entry: NestVisibleRecord, _ owner: String, _ day: String, _ time: String) async throws {
-        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        guard workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        while busy { try await Task.sleep(nanoseconds: 20_000_000) }
+        guard workspace != nil, !family.closed else { throw NestCloudError.sessionRejected }
         busy = true; defer { busy = false }
         rows = try await family.access { try await $0.scheduleEntry(entry, owner: owner, day: day, time: time) }
     }
 
     private func updateList(_ record: NestVisibleRecord, _ title: String?, _ done: Bool?) async throws {
-        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        guard workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        while busy { try await Task.sleep(nanoseconds: 20_000_000) }
+        guard workspace != nil, !family.closed else { throw NestCloudError.sessionRejected }
         busy = true; defer { busy = false }
         rows = try await family.access { try await $0.saveList(of: record, title: title, done: done) }
     }
 
     private func renameRecord(_ record: NestVisibleRecord, title: String) async throws {
-        guard !busy, workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        guard workspace != nil, !family.closed else { throw NestCloudError.invalidResponse }
+        while busy { try await Task.sleep(nanoseconds: 20_000_000) }
+        guard workspace != nil, !family.closed else { throw NestCloudError.sessionRejected }
         busy = true; defer { busy = false }
         rows = try await family.access { active in
             var fields = try NestTaskFields(record: record.record)
