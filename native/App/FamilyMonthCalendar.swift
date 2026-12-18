@@ -41,7 +41,7 @@ struct FamilyMonthCalendar: View {
                 }
             }
             HStack(spacing: 14) {
-                ForEach(groups.filter { owner == "all" || $0 == owner }, id: \.self) { group in
+                ForEach(groups.filter { NestCalendar.matchesOwner($0, filter: owner) }, id: \.self) { group in
                     HStack(spacing: 4) {
                         Circle().fill(color(group)).frame(width: 7, height: 7)
                         Text(names[group] ?? group).font(.caption)
