@@ -24,6 +24,7 @@ targets:
       - App/ExpensePlatform.swift
       - App/NestTheme.swift
       - App/FixtureListsView.swift
+      - App/FamilySpaceViews.swift
       - App/UpcomingAgendaView.swift
       - App/ExpenseDemoScreen.swift
       - App/ExpenseDemoEditors.swift
