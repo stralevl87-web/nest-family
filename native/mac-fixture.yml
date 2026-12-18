@@ -27,6 +27,7 @@ targets:
       - App/FamilySpaceViews.swift
       - App/FamilyAvailabilityPanel.swift
       - App/RestTimerPanel.swift
+      - App/RestActivityLibrary.swift
       - App/FamilyMonthCalendar.swift
       - App/UpcomingAgendaView.swift
       - App/ExpenseDemoScreen.swift
