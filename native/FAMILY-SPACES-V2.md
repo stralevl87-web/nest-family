@@ -13,14 +13,15 @@ This branch is based on the installed native/v1.1-sync line. Do not deploy or me
 - Native checklist-to-task links with deterministic IDs and shared completion projection; one task per source, non-repeating. Native-only status projection until web client is updated; titles are copied at scheduling, not mirrored. Deleting a task does not delete its source entry. Restore deleted linked tasks in Trash rather than creating duplicates.
 - Optional one-time local account-scoped profile selection for default personal + shared agenda. Full family access stays unchanged. Each device needs its own initial selection.
 - Device-local rest timer with 36 preset activities in six collapsible groups, adjustable durations, optional custom quick activity, and personal list entries in Rest/Leisure categories. One active timer per account/device, persistent deadline, pause/resume/stop, compact Day panel and permission-dependent local notification. No automatic checklist completion or spouse alerts.
-- Twenty-two new core tests (expected 144 total if baseline was 122).
+- Native attachment import from Photos and Files, in-memory PDF/photo preview, private Storage bucket and membership-scoped RPCs. 10 MiB per file; HEIC and oversized images are converted to JPEG where possible. Both parents can hide/restore attachments; no physical deletion or public URLs generated. Upload requires an already synchronized entry and network access; retries retain an immutable ID while the attachment sheet remains open.
+- Twenty-five new core tests (expected 147 total if baseline was 122).
 
 ## Not yet implemented or deployed
 - Editable categories and moving existing lists.
 - End-to-end acceptance of personal/common Day filtering and task/list linking; web client parity.
 - Schedule UI and separate authenticated RPC migration written, not deployed or verified. Both parents see all schedule titles and times. Only the owner can edit their periods. Keep schedule separate from ordinary events and creation notifications.
 - Verify timer builds and on-device notification delivery, including lock screen, permission denial and app restart. Cold offline account restoration is still limited by the existing login flow.
-- Private Supabase Storage for PDFs/photos, authenticated family-only access, attachment metadata and cleanup.
+- Attachment migration and authorization smoke test are written but not deployed. Verify with actual authenticated Storage upload/download, a second parent, and an unauthorized account before uploading personal documents. No automatic cleanup of hidden files or incomplete reservations yet; no persistent offline attachment cache.
 - Tests of actual cloud synchronization between the two accounts; old PWA may display filed lists in its flat list view. No secret or private file data should be added to ordinary JSON list rows.
 - Native push/Apple Watch unchanged.
 
@@ -32,6 +33,6 @@ git worktree add --track -b native/v2.0-family-spaces ~/NEST-v2 origin/native/v2
 cd ~/NEST-v2/native
 bash scripts/check-family-release.sh
 ```
-The existing worktree remains on the installed release branch. Do not install this development build merely to run tests. Check expected total of 144 core tests if the baseline is 122. No cloud calls should occur during these unit tests.
+The existing worktree remains on the installed release branch. Do not install this development build merely to run tests. Check expected total of 147 core tests if the baseline is 122. No cloud calls should occur during these unit tests.
 
 Before release: check both parent accounts, folder creation, checklist, edit, delete/restore, restart/offline, existing data and widgets. Confirm native builds and signed-device installation. Additive migrations only and never apply without checking the production schema.
