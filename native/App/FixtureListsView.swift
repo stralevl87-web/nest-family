@@ -10,6 +10,10 @@ struct FixtureListsView: View {
     let update: (NestVisibleRecord, String?, Bool?) async throws -> Void
     let remove: (NestVisibleRecord) -> Void
     var heading = "Списки"
+    var linkedRows: [NestVisibleRecord] = []
+    var defaultAssignee = "g"
+    var schedule: ((NestVisibleRecord, String, String, String) async throws -> Void)? = nil
+    @State private var scheduling: NestVisibleRecord?
     var saveDetails: ((NestVisibleRecord, NestListDetails) async throws -> Void)? = nil
     @State private var detailRecord: NestVisibleRecord?
     @State private var parent: String?
@@ -23,10 +27,11 @@ struct FixtureListsView: View {
             .sorted { $0.record.row.data.title < $1.record.row.data.title }
     }
     private var selected: NestVisibleRecord? { lists.first { $0.id == parent } }
+    private func completed(_ entry: NestVisibleRecord) -> Bool { NestListTaskLink.completed(entry, rows: linkedRows) }
     private var entries: [NestVisibleRecord] {
         guard let parent, selected != nil else { return [] }
         return rows.filter { $0.record.row.data.type == "entry" && $0.record.row.data.parent == parent && $0.record.row.data.deleted != true }
-            .sorted { (($0.record.row.data.done == true ? 1 : 0), $0.record.row.data.title) < (($1.record.row.data.done == true ? 1 : 0), $1.record.row.data.title) }
+            .sorted { ((completed($0) ? 1 : 0), $0.record.row.data.title) < ((completed($1) ? 1 : 0), $1.record.row.data.title) }
     }
 
     var body: some View {
@@ -38,7 +43,7 @@ struct FixtureListsView: View {
                 Section {
                     Button { parent = nil; title = "" } label: { Label("Все списки", systemImage: "chevron.left") }
                     Text(selected.record.row.data.title).font(.title2.bold())
-                    Text("\(entries.filter { $0.record.row.data.done == true }.count) из \(entries.count) выполнено").font(.caption)
+                    Text("\(entries.filter { completed($0) }.count) из \(entries.count) выполнено").font(.caption)
                     Button("Переименовать") { editing = selected }.disabled(blocked(selected))
                     Button("В корзину", role: .destructive) { remove(selected) }.disabled(blocked(selected))
                 }.listRowBackground(NestTheme.surface)
@@ -46,15 +51,15 @@ struct FixtureListsView: View {
                     ForEach(entries) { entry in
                         HStack {
                             Button {
-                                let done = entry.record.row.data.done != true
+                                let done = !completed(entry)
                                 Task { await run { try await update(entry, nil, done) } }
                             } label: {
-                                Image(systemName: entry.record.row.data.done == true ? "checkmark.circle.fill" : "circle").font(.title2).frame(minWidth: 44, minHeight: 44)
+                                Image(systemName: completed(entry) ? "checkmark.circle.fill" : "circle").font(.title2).frame(minWidth: 44, minHeight: 44)
                             }.buttonStyle(.borderless).disabled(blocked(entry))
                                 .accessibilityLabel("Изменить выполнение: " + entry.record.row.data.title)
                             Button { editing = entry } label: {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(entry.record.row.data.title).strikethrough(entry.record.row.data.done == true)
+                                    Text(entry.record.row.data.title).strikethrough(completed(entry))
                                     if let details = try? NestListDetails(record: entry.record) {
                                         if !details.notes.isEmpty { Text(details.notes).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                                         if let minutes = details.minutes { Text("\(minutes) мин").font(.caption).foregroundStyle(.secondary) }
@@ -69,6 +74,15 @@ struct FixtureListsView: View {
                             if saveDetails != nil {
                                 Button { detailRecord = entry } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 32, minHeight: 44) }
                                     .buttonStyle(.borderless).disabled(blocked(entry)).accessibilityLabel("Заметка, ссылка и длительность")
+                            }
+                            if let task = NestListTaskLink.task(for: entry, rows: linkedRows) {
+                                Image(systemName: "calendar.badge.checkmark")
+                                    .foregroundStyle(NestTheme.accent)
+                                    .help("В плане: " + (task.record.row.data.date ?? "Без срока"))
+                                    .accessibilityLabel("Запланировано: " + (task.record.row.data.date ?? "Без срока"))
+                            } else if schedule != nil && NestListTaskLink.task(for: entry, rows: linkedRows, includeDeleted: true) == nil {
+                                Button { scheduling = entry } label: { Image(systemName: "calendar.badge.plus").frame(minWidth: 32, minHeight: 44) }
+                                    .buttonStyle(.borderless).disabled(blocked(entry)).accessibilityLabel("Запланировать задачу")
                             }
                             if entry.status != .cloudCopy { Image(systemName: "internaldrive").foregroundStyle(.secondary) }
                             #if os(macOS)
@@ -107,6 +121,13 @@ struct FixtureListsView: View {
         }
         .scrollContentBackground(.hidden).background { NestTheme.background.ignoresSafeArea() }
         .navigationTitle(heading)
+        .sheet(item: $scheduling) { entry in
+            if let schedule {
+                ListScheduleEditor(entry: entry, defaultOwner: defaultAssignee) { owner, day, time in
+                    try await schedule(entry, owner, day, time)
+                }
+            }
+        }
         .sheet(item: $detailRecord) { record in
             if let saveDetails {
                 FamilyListDetailsEditor(record: record) { details in try await saveDetails(record, details) }
@@ -119,7 +140,8 @@ struct FixtureListsView: View {
         }
     }
     private func blocked(_ record: NestVisibleRecord) -> Bool {
-        busy || working || record.status == .reviewNeeded || record.status == .awaitingCloudRead
+        busy || working || record.status == .reviewNeeded || record.status == .awaitingCloudRead ||
+        NestListTaskLink.task(for: record, rows: linkedRows).map { $0.status == .reviewNeeded || $0.status == .awaitingCloudRead } == true
     }
     private func run(_ action: () async throws -> Void) async {
         guard !working else { return }
