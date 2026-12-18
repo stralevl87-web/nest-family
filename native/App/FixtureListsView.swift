@@ -28,10 +28,9 @@ struct FixtureListsView: View {
 
     var body: some View {
         List {
-            Section {
-                Label("Семейные списки", systemImage: "internaldrive").font(.caption).foregroundStyle(.secondary)
-                if let message { Text(message).foregroundStyle(.red) }
-            }.listRowBackground(NestTheme.surface)
+            if let message {
+                Section { Text(message).foregroundStyle(.red) }.listRowBackground(NestTheme.surface)
+            }
             if let selected {
                 Section {
                     Button { parent = nil; title = "" } label: { Label("Все списки", systemImage: "chevron.left") }
@@ -55,8 +54,14 @@ struct FixtureListsView: View {
                             }.buttonStyle(.borderless).disabled(blocked(entry))
                             Spacer()
                             if entry.status != .cloudCopy { Image(systemName: "internaldrive").foregroundStyle(.secondary) }
+                            #if os(macOS)
+                            Button(role: .destructive) { remove(entry) } label: { Image(systemName: "trash") }
+                                .buttonStyle(.borderless).disabled(blocked(entry))
+                            #endif
                         }
+                        #if os(iOS)
                         .swipeActions { Button(role: .destructive) { remove(entry) } label: { Label("В корзину", systemImage: "trash") }.disabled(blocked(entry)) }
+                        #endif
                     }
                 }.listRowBackground(NestTheme.surface)
             } else {
