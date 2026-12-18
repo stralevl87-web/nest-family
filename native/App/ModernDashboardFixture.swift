@@ -76,7 +76,7 @@ struct ModernDashboardFixture: View {
                 }
             }.tabItem { Label("Расходы", systemImage: "wallet.bifold") }.tag(5)
             NavigationStack {
-                FixtureListsView(rows: NestFamilySpaces.lists(in: nil, rows: rows), busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 }, linkedRows: rows, schedule: scheduleEntry, saveDetails: saveListDetails, attachmentFamily: family)
+                FixtureListsView(rows: NestFamilySpaces.lists(in: nil, rows: rows), busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 }, linkedRows: rows, schedule: scheduleEntry, saveDetails: saveListDetails, attachmentFamily: family, moveList: moveSpaceList)
                     .toolbarBackground(NestTheme.background, for: .navigationBar)
                     .toolbarBackground(.visible, for: .navigationBar)
                     .toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
@@ -139,7 +139,7 @@ struct ModernDashboardFixture: View {
         }
         .sheet(item: $selectedSpace) { space in
             FamilySpaceFolderView(space: space, rows: rows, busy: busy || !ready,
-                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry, restTimer: family?.restTimer, attachmentFamily: family,
+                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry, restTimer: family?.restTimer, attachmentFamily: family, moveList: moveSpaceList,
                 deleteRecord: { try await setDeleted($0, deleted: true) })
         }
         .sheet(item: $listEditing) { record in
@@ -653,6 +653,12 @@ struct ModernDashboardFixture: View {
         guard !busy, ready else { throw NestCloudError.invalidResponse }
         busy = true; defer { busy = false }
         rows = try await access { try await $0.createList(title: title, parent: parent, location: location) }
+    }
+
+    private func moveSpaceList(_ record: NestVisibleRecord, _ location: NestSpaceLocation?) async throws {
+        guard !busy, ready else { throw NestCloudError.invalidResponse }
+        busy = true; defer { busy = false }
+        rows = try await access { try await $0.moveList(record, to: location) }
     }
 
     private func saveListDetails(_ record: NestVisibleRecord, _ details: NestListDetails) async throws {
