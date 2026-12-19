@@ -47,6 +47,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     @Published private(set) var persistenceWarning = false
     #if os(iOS)
     private var widgetPublicationGeneration = UUID()
+    private var forceWidgetReload = false
     #endif
 
     private init(identity: NestAccountIdentity, workspace: NestLocalWorkspace, cloud: NestCloud,
@@ -176,7 +177,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         // projection wins and a closed account may never publish.
         Task { [weak self] in
             let view = await Task.detached(priority: .utility) {
-                NestFamilyWidgetSnapshot.make(rows: rows, profile: profile)
+                NestFamilyWidgetSnapshot.days(rows: rows, profile: profile)
             }.value
             guard let self, !self.closed, self.widgetPublicationGeneration == generation else { return }
             self.commitWidgetProjection(view)
@@ -185,14 +186,21 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     }
 
     #if os(iOS)
-    private func commitWidgetProjection(_ view: NestFamilyWidgetSnapshot) {
-        let shared = UserDefaults(suiteName: WidgetSnapshot.group)
-        if let data = try? JSONEncoder().encode(view.summary) { shared?.set(data, forKey: WidgetSnapshot.storageKey) }
-        let previous = (shared?.data(forKey: NestFamilyWidgetSnapshot.key))
-            .flatMap { try? JSONDecoder().decode(NestFamilyWidgetSnapshot.self, from: $0) }
-        if let previous, !view.shouldReplace(previous) { return }
-        guard let projection = try? JSONEncoder().encode(view) else { return }
-        shared?.set(projection, forKey: NestFamilyWidgetSnapshot.key)
+    func refreshWidgets(_ rows: [NestVisibleRecord]) {
+        forceWidgetReload = true
+        publish(rows)
+    }
+
+    private func commitWidgetProjection(_ days: [NestFamilyWidgetSnapshot]) {
+        guard let shared = UserDefaults(suiteName: WidgetSnapshot.group), let view = days.first else { return }
+        let previous = shared.data(forKey: NestFamilyWidgetSnapshot.key)
+            .flatMap { try? JSONDecoder().decode([NestFamilyWidgetSnapshot].self, from: $0) }
+        if !forceWidgetReload, let previous, days.count == previous.count,
+           !zip(days, previous).contains(where: { $0.0.shouldReplace($0.1) }) { return }
+        guard let projection = try? JSONEncoder().encode(days) else { return }
+        shared.set(projection, forKey: NestFamilyWidgetSnapshot.key)
+        if let data = try? JSONEncoder().encode(view.summary) { shared.set(data, forKey: WidgetSnapshot.storageKey) }
+        forceWidgetReload = false
         for kind in ["NestTodaySummary", "NestFamilySchedule", "NestFavoriteFolders"] {
             WidgetCenter.shared.reloadTimelines(ofKind: kind)
         }

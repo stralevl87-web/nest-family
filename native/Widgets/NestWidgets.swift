@@ -13,8 +13,9 @@ enum NestWidgetAudience: String, AppEnum {
 }
 struct NestAgendaWidgetIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Семейные дела"
-    static var description = IntentDescription("Выберите, чьи дела показывать. Названия событий можно скрыть.")
+    static var description = IntentDescription("Выберите, чьи дела показывать. Названия задач и событий можно скрыть.")
     @Parameter(title: "Показывать", default: .personal) var audience: NestWidgetAudience
+    @Parameter(title: "Названия задач", default: false) var taskTitles: Bool
     @Parameter(title: "Названия событий", default: false) var showTitles: Bool
 }
 
@@ -37,49 +38,55 @@ struct FamilyWidgetEntry: TimelineEntry {
     let snapshot: NestFamilyWidgetSnapshot?
     let selection: String
     let showTitles: Bool
+    var taskTitles: Bool = false
     var valid: NestFamilyWidgetSnapshot? {
         snapshot.flatMap { $0.isUsable(now: date) ? $0 : nil }
     }
 }
 
-private func readFamilyWidget() -> NestFamilyWidgetSnapshot? {
+private func cachedDays() -> [NestFamilyWidgetSnapshot] {
     guard let data = UserDefaults(suiteName: WidgetSnapshot.group)?.data(forKey: NestFamilyWidgetSnapshot.key),
-          data.count <= 128_000 else { return nil }
-    return try? JSONDecoder().decode(NestFamilyWidgetSnapshot.self, from: data)
+          data.count <= 512_000,
+          let days = try? JSONDecoder().decode([NestFamilyWidgetSnapshot].self, from: data),
+          days.count <= 2 else { return [] }
+    return days
 }
-private func familyTimeline(selection: String, showTitles: Bool) -> Timeline<FamilyWidgetEntry> {
-    let now = Date(), snapshot = readFamilyWidget()
-    let entry = FamilyWidgetEntry(date: now, snapshot: snapshot, selection: selection, showTitles: showTitles)
-    var entries = [entry]
-    let c = NestCalendar.calendar()
-    // Refresh around event starts, stale-data boundary, and midnight.
-    if let snapshot, snapshot.isUsable(now: now) {
+private func readFamilyWidget() -> NestFamilyWidgetSnapshot? {
+    cachedDays().first { $0.isUsable(now: Date()) }
+}
+private func familyTimeline(selection: String, showTitles: Bool, taskTitles: Bool = false) -> Timeline<FamilyWidgetEntry> {
+    let now = Date(), days = cachedDays(), c = NestCalendar.calendar()
+    var dates: Set<Date> = [now]
+    for snapshot in days {
+        guard let day = NestCalendar.date(snapshot.summary.day, calendar: c),
+              let midnight = c.dateInterval(of: .day, for: day)?.end, midnight > now else { continue }
+        let startOfDay = c.startOfDay(for: day)
+        if startOfDay > now { dates.insert(startOfDay) }
+        dates.insert(midnight)
         let expiry = snapshot.summary.expiry()
-        if expiry > now { entries.append(.init(date: expiry, snapshot: snapshot, selection: selection, showTitles: showTitles)) }
-        if let midnight = c.dateInterval(of: .day, for: now)?.end {
-            entries.append(.init(date: midnight, snapshot: nil, selection: selection, showTitles: showTitles))
-        }
-        for event in snapshot.nextEvents(selection, now: now) where event.day == snapshot.summary.day && !event.time.isEmpty {
+        if expiry > now { dates.insert(expiry) }
+        for event in snapshot.events where event.day == snapshot.summary.day && !event.time.isEmpty {
             let parts = event.time.split(separator: ":").compactMap { Int($0) }
             if parts.count == 2,
-               let start = c.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: now)?.addingTimeInterval(60),
-               start > now {
-                entries.append(.init(date: start, snapshot: snapshot, selection: selection, showTitles: showTitles))
-            }
+               let start = c.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: day)?.addingTimeInterval(60),
+               start > now { dates.insert(start) }
         }
     }
-    var seen = Set<Date>()
-    return Timeline(entries: entries.sorted { $0.date < $1.date }.filter { seen.insert($0.date).inserted }, policy: .after(now.addingTimeInterval(900)))
+    let entries = dates.sorted().map { date in
+        FamilyWidgetEntry(date: date, snapshot: days.first { $0.isUsable(now: date) },
+                          selection: selection, showTitles: showTitles, taskTitles: taskTitles)
+    }
+    return Timeline(entries: entries, policy: .after(now.addingTimeInterval(900)))
 }
 struct AgendaWidgetProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> FamilyWidgetEntry {
         .init(date: Date(), snapshot: nil, selection: "personal", showTitles: false)
     }
     func snapshot(for configuration: NestAgendaWidgetIntent, in context: Context) async -> FamilyWidgetEntry {
-        .init(date: Date(), snapshot: readFamilyWidget(), selection: configuration.audience.rawValue, showTitles: configuration.showTitles)
+        .init(date: Date(), snapshot: readFamilyWidget(), selection: configuration.audience.rawValue, showTitles: configuration.showTitles, taskTitles: configuration.taskTitles)
     }
     func timeline(for configuration: NestAgendaWidgetIntent, in context: Context) async -> Timeline<FamilyWidgetEntry> {
-        familyTimeline(selection: configuration.audience.rawValue, showTitles: configuration.showTitles)
+        familyTimeline(selection: configuration.audience.rawValue, showTitles: configuration.showTitles, taskTitles: configuration.taskTitles)
     }
 }
 struct FolderWidgetProvider: AppIntentTimelineProvider {
@@ -137,7 +144,7 @@ private struct WidgetEventLine: View {
     let showTitle: Bool
     var compact = false
     private var when: String {
-        if event.day == NestCalendar.key(now) { return event.time.isEmpty ? "Весь день" : event.time }
+        if event.day == NestCalendar.key(now) { return event.time.isEmpty ? (event.isTask ? "Без времени" : "Весь день") : event.time }
         let day = String(event.day.suffix(2)) + "." + String(event.day.dropFirst(5).prefix(2))
         return event.time.isEmpty ? day : day + " · " + event.time
     }
@@ -145,7 +152,7 @@ private struct WidgetEventLine: View {
         HStack(spacing: 7) {
             RoundedRectangle(cornerRadius: 2).fill(NestWidgetStyle.memberColor(event.member)).frame(width: 3, height: 26)
             VStack(alignment: .leading, spacing: 2) {
-                Text(showTitle ? event.title : "Событие").font(.subheadline.weight(.medium)).lineLimit(1)
+                Text(showTitle ? event.title : (event.isTask ? "Задача" : "Событие")).font(.subheadline.weight(.medium)).lineLimit(1)
                 Text(when + (compact ? "" : " · " + NestWidgetStyle.member(event.member)))
                     .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -156,8 +163,8 @@ private struct WidgetEventLine: View {
 private struct WidgetUpdateLabel: View {
     let entry: FamilyWidgetEntry
     var body: some View {
-        if let valid = entry.valid, !valid.summary.isCurrent(now: entry.date) {
-            Text("Локальная копия · " + valid.summary.created.formatted(date: .omitted, time: .shortened))
+        if let valid = entry.valid {
+            Text("Копия · " + valid.summary.created.formatted(date: valid.summary.day == NestCalendar.key(valid.summary.created) ? .omitted : .numeric, time: .shortened))
                 .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
     }
@@ -170,7 +177,7 @@ struct NestTodayView: View {
         Group {
             if let snapshot = entry.valid {
                 let count = snapshot.counts(entry.selection)
-                let next = snapshot.nextEvents(entry.selection, now: entry.date)
+                let next = snapshot.agendaItems(entry.selection, now: entry.date)
                 if family == .accessoryCircular && !snapshot.summary.isCurrent(now: entry.date) {
                     Image(systemName: "arrow.clockwise").accessibilityLabel("Откройте NEST")
                 } else if family == .accessoryCircular {
@@ -198,18 +205,18 @@ struct NestTodayView: View {
                                 Divider()
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text("Ближайшее").font(.caption2).foregroundStyle(.secondary)
-                                    if let event = next.first { WidgetEventLine(event: event, now: entry.date, showTitle: entry.showTitles, compact: true) }
-                                    else { Text("Нет событий").font(.caption) }
+                                    if let event = next.first { WidgetEventLine(event: event, now: entry.date, showTitle: event.isTask ? entry.taskTitles : entry.showTitles, compact: true) }
+                                    else { Text("Нет ближайших дел").font(.caption) }
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                         if family == .systemLarge {
                             Divider()
                             ForEach(Array(next.dropFirst().prefix(3))) { event in
-                                WidgetEventLine(event: event, now: entry.date, showTitle: entry.showTitles)
+                                WidgetEventLine(event: event, now: entry.date, showTitle: event.isTask ? entry.taskTitles : entry.showTitles)
                             }
                         } else if family == .systemSmall, let event = next.first {
-                            WidgetEventLine(event: event, now: entry.date, showTitle: entry.showTitles, compact: true)
+                            WidgetEventLine(event: event, now: entry.date, showTitle: event.isTask ? entry.taskTitles : entry.showTitles, compact: true)
                         }
                         if family != .systemSmall, entry.selection == "all" {
                             HStack(spacing: 5) {
@@ -225,7 +232,7 @@ struct NestTodayView: View {
                             }
                         }
                         Spacer(minLength: 0)
-                        WidgetUpdateLabel(entry: entry)
+                        if family != .systemSmall { WidgetUpdateLabel(entry: entry) }
                     }
                 }
             } else if family == .accessoryCircular {
@@ -248,23 +255,23 @@ struct NestScheduleView: View {
     var body: some View {
         Group {
             if let snapshot = entry.valid {
-                let events = snapshot.nextEvents(entry.selection, now: entry.date)
+                let events = snapshot.agendaItems(entry.selection, now: entry.date)
                 if family == .accessoryRectangular {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("NEST · Событие").font(.headline)
+                        Text("NEST · Ближайшее").font(.headline)
                         if !snapshot.summary.isCurrent(now: entry.date) {
                             Text("Откройте NEST").font(.caption)
                         } else if let first = events.first {
-                            Text(first.day == NestCalendar.key(entry.date) ? (first.time.isEmpty ? "Весь день" : first.time) : first.day)
+                            Text(first.day == NestCalendar.key(entry.date) ? (first.time.isEmpty ? (first.isTask ? "Без времени" : "Весь день") : first.time) : first.day)
                                 .font(.caption)
                         } else { Text("Нет событий").font(.caption) }
                     }
                 } else {
                     VStack(alignment: .leading, spacing: family == .systemLarge ? 9 : 5) {
                         WidgetTitle(title: "Расписание")
-                        if events.isEmpty { Text("Нет ближайших событий").font(.subheadline).foregroundStyle(.secondary) }
+                        if events.isEmpty { Text("Нет ближайших дел").font(.subheadline).foregroundStyle(.secondary) }
                         ForEach(Array(events.prefix(family == .systemLarge ? 5 : 2))) { event in
-                            WidgetEventLine(event: event, now: entry.date, showTitle: entry.showTitles)
+                            WidgetEventLine(event: event, now: entry.date, showTitle: event.isTask ? entry.taskTitles : entry.showTitles)
                         }
                         Spacer(minLength: 0)
                         WidgetUpdateLabel(entry: entry)
@@ -325,7 +332,7 @@ struct NestScheduleWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "NestFamilySchedule", intent: NestAgendaWidgetIntent.self, provider: AgendaWidgetProvider()) { NestScheduleView(entry: $0) }
             .configurationDisplayName("NEST — расписание")
-            .description("Ближайшие события семейного календаря.")
+            .description("Задачи на сегодня и ближайшие события.")
             .supportedFamilies([.systemMedium, .systemLarge, .accessoryRectangular])
     }
 }

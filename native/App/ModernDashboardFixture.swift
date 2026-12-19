@@ -785,11 +785,11 @@ struct ModernDashboardFixture: View {
             editing == nil && !creating && listEditing == nil && extrasRecord == nil &&
             deleting == nil && conflict == nil && !showConflict
         if syncCadence.shouldRun(now: Date(), online: family.networkAvailable, pending: pending > 0, permitted: permitted) {
-            await familyAction(sync: true)
+            await familyAction(sync: true, manual: false)
         }
     }
 
-    private func familyAction(sync: Bool) async {
+    private func familyAction(sync: Bool, manual: Bool = true) async {
         guard let family, !busy, !syncing, !family.closed else { return }
         syncing = true
         defer { syncing = false }
@@ -812,6 +812,7 @@ struct ModernDashboardFixture: View {
         do {
             rows = try await family.access { try await $0.restore() }
             updateFamilyState(family)
+            if manual { family.refreshWidgets(rows) }
             error = failure
             if let failure { familyStatus = "Локальные изменения сохранены. " + failure }
         } catch {

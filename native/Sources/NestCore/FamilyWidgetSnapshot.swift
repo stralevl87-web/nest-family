@@ -9,6 +9,8 @@ public struct NestWidgetEvent: Codable, Equatable, Sendable, Identifiable {
     public let time: String
     public let owner: String
     public let member: String
+    public var isTask: Bool = false
+    public var important: Bool = false
 }
 
 public struct NestWidgetFolder: Codable, Equatable, Sendable, Identifiable {
@@ -22,6 +24,7 @@ public struct NestFamilyWidgetSnapshot: Codable, Sendable {
     public let summary: WidgetSnapshot
     public let profile: String
     public let events: [NestWidgetEvent]
+    public let tasks: [NestWidgetEvent]
     public let folders: [NestWidgetFolder]
 
     public static func make(rows: [NestVisibleRecord], profile: String, now: Date = Date(),
@@ -48,6 +51,19 @@ public struct NestFamilyWidgetSnapshot: Codable, Sendable {
                     owner: owner, member: loc?.space ?? owner))
             }
         }
+        let active = NestCalendar.agenda(all, day: day, calendar: c).filter {
+            $0.row.data.type == "task" && !$0.completed
+        }
+        var tasks: [NestWidgetEvent] = []
+        for owner in ["a", "d", "g"] {
+            for occurrence in active.lazy.filter({ $0.row.data.group == owner }).prefix(6) {
+                let item = occurrence.row.data
+                let member = byID[item.id].flatMap { NestFamilySpaces.location(of: $0) }?.space ?? owner
+                tasks.append(.init(id: occurrence.id, title: String(item.title.prefix(100)), day: day,
+                    time: NestCalendar.hasTime(item.time) ? (item.time ?? "") : "",
+                    owner: owner, member: member, isTask: true, important: item.isImportant))
+            }
+        }
         let folders = rows.filter { row in
             let item = row.record.row.data
             let metadata = NestFamilyContent(record: row.record)
@@ -60,18 +76,43 @@ public struct NestFamilyWidgetSnapshot: Codable, Sendable {
         // Keep up to eight per person, including both children and shared.
         let limited = ["a","d","v","e","g"].flatMap { member in folders.filter { $0.location.space == member }.prefix(8) }
         return .init(summary: .make(rows: all, now: now, calendar: c),
-                     profile: ["a","d"].contains(profile) ? profile : "", events: events, folders: limited)
+                     profile: ["a","d"].contains(profile) ? profile : "", events: events, tasks: tasks, folders: limited)
+    }
+
+    public static func days(rows: [NestVisibleRecord], profile: String, now: Date = Date(),
+                            calendar c: Calendar = NestCalendar.calendar()) -> [Self] {
+        let today = make(rows: rows, profile: profile, now: now, calendar: c)
+        guard let midnight = c.dateInterval(of: .day, for: now)?.end else { return [today] }
+        let next = make(rows: rows, profile: profile, now: midnight, calendar: c)
+        // Keep the actual capture time even when showing tomorrow's cached agenda.
+        let summary = WidgetSnapshot(created: now, day: next.summary.day,
+            counts: next.summary.counts, totals: next.summary.totals)
+        return [today, Self(summary: summary, profile: next.profile, events: next.events,
+                            tasks: next.tasks, folders: next.folders)]
+    }
+
+    public func agendaItems(_ selection: String, now: Date,
+                            calendar c: Calendar = NestCalendar.calendar()) -> [NestWidgetEvent] {
+        guard isUsable(now: now, calendar: c) else { return [] }
+        let visible = tasks.filter { NestCalendar.matchesOwner($0.owner, filter: filter(selection)) }
+        let items = visible + nextEvents(selection, now: now, calendar: c)
+        return items.sorted { left, right in
+            if left.day != right.day { return left.day < right.day }
+            let a = NestCalendar.orderKey(time: left.time, important: left.important, completed: false, title: left.title, id: left.id)
+            let b = NestCalendar.orderKey(time: right.time, important: right.important, completed: false, title: right.title, id: right.id)
+            return a < b
+        }
     }
 
     public func shouldReplace(_ old: Self) -> Bool {
         summary.day != old.summary.day || summary.counts != old.summary.counts ||
             summary.totals != old.summary.totals || profile != old.profile ||
-            events != old.events || folders != old.folders ||
+            tasks != old.tasks || events != old.events || folders != old.folders ||
             summary.created < old.summary.created || summary.created.timeIntervalSince(old.summary.created) >= 900
     }
     public func isUsable(now: Date, calendar c: Calendar = NestCalendar.calendar()) -> Bool {
         summary.valid && summary.created <= now && summary.day == NestCalendar.key(now, calendar: c) &&
-        events.count <= 18 && folders.count <= 40
+        tasks.count <= 18 && events.count <= 18 && folders.count <= 40
     }
     public func filter(_ selection: String) -> String {
         selection == "personal" ? (profile.isEmpty ? "all" : profile + "+g") : selection

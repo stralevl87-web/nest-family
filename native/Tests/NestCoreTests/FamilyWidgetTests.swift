@@ -40,6 +40,39 @@ final class FamilyWidgetTests: XCTestCase {
         XCTAssertFalse(value.isUsable(now: now.addingTimeInterval(86400), calendar: c))
     }
 
+    func testSameCountReplacementAndRemoval() throws {
+        let old = try record(["type":"task","title":"Старая","owner":"a","date":"2026-12-19"])
+        let new = try record(["type":"task","title":"Новая","owner":"a","date":"2026-12-19"])
+        let removed = try record(["type":"task","title":"Удалена","owner":"a","date":"2026-12-19","deleted":true])
+        let first = NestFamilyWidgetSnapshot.make(rows: [old], profile: "d", now: now, calendar: c)
+        let second = NestFamilyWidgetSnapshot.make(rows: [new, removed], profile: "d", now: now, calendar: c)
+        XCTAssertEqual(first.summary.counts, second.summary.counts)
+        XCTAssertTrue(second.shouldReplace(first))
+        XCTAssertEqual(second.agendaItems("all", now: now, calendar: c).map(\.title), ["Новая"])
+        XCTAssertTrue(second.agendaItems("personal", now: now, calendar: c).isEmpty)
+    }
+
+    func testCachedDaysAndMixedAgenda() throws {
+        let rows = try [
+            record(["type":"task","title":"Сделать","owner":"a","date":"2026-12-19","time":"09:00"]),
+            record(["type":"event","title":"Прошло","owner":"a","date":"2026-12-19","time":"10:00"]),
+            record(["type":"task","title":"Готово","owner":"d","date":"2026-12-19","done":true]),
+            record(["type":"event","title":"Встреча","owner":"d","date":"2026-12-19","time":"16:00"]),
+            record(["type":"task","title":"Без времени","owner":"g","date":"2026-12-19"]),
+            record(["type":"task","title":"Завтра","owner":"g","date":"2026-12-20"])
+        ]
+        let days = NestFamilyWidgetSnapshot.days(rows: rows, profile: "a", now: now, calendar: c)
+        let raw = try JSONEncoder().encode(days)
+        let decoded = try JSONDecoder().decode([NestFamilyWidgetSnapshot].self, from: raw)
+        let today = try XCTUnwrap(decoded.first)
+        XCTAssertEqual(today.agendaItems("all", now: now, calendar: c).map(\.title), ["Сделать","Встреча","Без времени"])
+        let midnight = try XCTUnwrap(c.dateInterval(of: .day, for: now)?.end)
+        XCTAssertFalse(today.isUsable(now: midnight, calendar: c))
+        let tomorrow = try XCTUnwrap(decoded.first { $0.isUsable(now: midnight, calendar: c) })
+        XCTAssertEqual(tomorrow.summary.created, now)
+        XCTAssertEqual(tomorrow.agendaItems("all", now: midnight, calendar: c).map(\.title), ["Завтра"])
+    }
+
     func testOnlyStarredFoldersAndSafeRouteRoundTrip() throws {
         let location = NestSpaceLocation(space: "v", category: "school")
         let id = UUID()
