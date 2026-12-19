@@ -40,6 +40,10 @@ struct FamilySpaceFolderView: View {
     var restTimer: RestTimerController? = nil
     var attachmentFamily: FamilyBetaSession? = nil
     var moveList: ((NestVisibleRecord, NestSpaceLocation?) async throws -> Void)? = nil
+    var widgetLocation: NestSpaceLocation? = nil
+    var widgetFolderID: String? = nil
+    @State private var widgetFolderOpened = false
+    @State private var routedFolderID: String?
     @State private var layouts: [NestCategoryLayout] = []
     @State private var editingCategories = false
     @Environment(\.dismiss) private var dismiss
@@ -100,8 +104,13 @@ struct FamilySpaceFolderView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
             }
             .task {
+                if let attachmentFamily { layouts = attachmentFamily.cachedCategoryLayouts() }
+                if !widgetFolderOpened, let widgetLocation, widgetLocation.space == space.id {
+                    widgetFolderOpened = true
+                    routedFolderID = widgetFolderID
+                    selectedCategory = categories.first { $0.id == widgetLocation.category }
+                }
                 guard let attachmentFamily else { return }
-                layouts = attachmentFamily.cachedCategoryLayouts()
                 if let updated = try? await attachmentFamily.readCategoryLayouts() { layouts = updated }
             }
             .sheet(isPresented: $editingCategories) {
@@ -117,15 +126,18 @@ struct FamilySpaceFolderView: View {
             .background(NestTheme.background)
             .navigationDestination(item: $selectedCategory) { category in
                 let location = NestSpaceLocation(space: space.id, category: category.id)
-                FamilyCategoryContentView(location: location, title: category.title, icon: category.icon,
+                let destinationID = widgetLocation == location ? routedFolderID : nil
+                let destinationTitle = destinationID.flatMap { id in rows.first { $0.id == id }?.record.row.data.title } ?? category.title
+                FamilyCategoryContentView(location: location, title: destinationTitle, icon: destinationID == nil ? category.icon : "folder",
                     rows: rows, busy: busy, family: attachmentFamily,
                     createEntry: { title, parent, id in try await create(title, parent, nil, id) },
                     update: update, remove: { deleting = $0 }, saveDetails: saveDetails,
                     schedule: schedule, saveContent: saveContent, saveTask: saveTask,
                     restTimer: category.id == "rest" || category.id == "leisure" ? restTimer : nil,
-                    moveList: moveList)
+                    moveList: moveList, folderID: destinationID)
 
             }
+            .onChange(of: selectedCategory) { _, category in if category == nil { routedFolderID = nil } }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } }
             }

@@ -208,7 +208,10 @@ import Network
         }
     }
     private func clearWidget() {
-        UserDefaults(suiteName: WidgetSnapshot.group)?.removeObject(forKey: WidgetSnapshot.storageKey)
+        let shared = UserDefaults(suiteName: WidgetSnapshot.group)
+        shared?.removeObject(forKey: WidgetSnapshot.storageKey)
+        shared?.removeObject(forKey: NestFamilyWidgetSnapshot.key)
+        shared?.removeObject(forKey: NestExpenseWidgetSnapshot.key)
         WidgetCenter.shared.reloadAllTimelines()
     }
     func signOut() {
@@ -352,3 +355,4 @@ struct HomeView: View {
         }.accessibilityElement(children: .combine)
     }
 }
+

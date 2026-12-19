@@ -23,6 +23,9 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         guard ["a","d"].contains(profile) else { return }
         dayProfile = profile
         UserDefaults.standard.set(profile, forKey: profileKey)
+        #if os(iOS)
+        Task { if let rows = try? await workspace.restore(), !closed { publish(rows) } }
+        #endif
     }
     private let cloud: NestCloud
     private let transport: NestPreparedCloudTransport
@@ -38,6 +41,9 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     private static let vault = SessionVault(service: "com.stralevl87.nest.family.auth.v2")
     private static let restoreKey = "nest.family.auth.restoreAllowed.v2"
     @Published private(set) var persistenceWarning = false
+    #if os(iOS)
+    private var widgetPublicationGeneration = UUID()
+    #endif
 
     private init(identity: NestAccountIdentity, workspace: NestLocalWorkspace, cloud: NestCloud,
                  transport: NestPreparedCloudTransport, session: NestStoredSession, drafts: NestDraftStore, attachmentDrafts: NestAttachmentDraftStore) {
@@ -77,8 +83,11 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         UserDefaults.standard.set(false, forKey: restoreKey)
         try? vault.clear()
         #if os(iOS)
-        UserDefaults(suiteName: WidgetSnapshot.group)?.removeObject(forKey: WidgetSnapshot.storageKey)
-        WidgetCenter.shared.reloadTimelines(ofKind: "NestTodaySummary")
+        let shared = UserDefaults(suiteName: WidgetSnapshot.group)
+        shared?.removeObject(forKey: WidgetSnapshot.storageKey)
+        shared?.removeObject(forKey: NestFamilyWidgetSnapshot.key)
+        shared?.removeObject(forKey: NestExpenseWidgetSnapshot.key)
+        WidgetCenter.shared.reloadAllTimelines()
         #endif
     }
     static func connect(email: String, password: String) async throws -> FamilyBetaSession {
@@ -155,11 +164,36 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     }
     private func publish(_ rows: [NestVisibleRecord]) {
         #if os(iOS)
-        guard !closed, let data = try? JSONEncoder().encode(WidgetSnapshot.make(rows: rows.map { $0.record.row })) else { return }
-        UserDefaults(suiteName: WidgetSnapshot.group)?.set(data, forKey: WidgetSnapshot.storageKey)
-        WidgetCenter.shared.reloadTimelines(ofKind: "NestTodaySummary")
+        guard !closed else { return }
+        let generation = UUID()
+        widgetPublicationGeneration = generation
+        let profile = dayProfile
+        // Do the recurrence calculation off the UI actor. The newest
+        // projection wins and a closed account may never publish.
+        Task { [weak self] in
+            let view = await Task.detached(priority: .utility) {
+                NestFamilyWidgetSnapshot.make(rows: rows, profile: profile)
+            }.value
+            guard let self, !self.closed, self.widgetPublicationGeneration == generation else { return }
+            self.commitWidgetProjection(view)
+        }
         #endif
     }
+
+    #if os(iOS)
+    private func commitWidgetProjection(_ view: NestFamilyWidgetSnapshot) {
+        let shared = UserDefaults(suiteName: WidgetSnapshot.group)
+        if let data = try? JSONEncoder().encode(view.summary) { shared?.set(data, forKey: WidgetSnapshot.storageKey) }
+        let previous = (shared?.data(forKey: NestFamilyWidgetSnapshot.key))
+            .flatMap { try? JSONDecoder().decode(NestFamilyWidgetSnapshot.self, from: $0) }
+        if let previous, !view.shouldReplace(previous) { return }
+        guard let projection = try? JSONEncoder().encode(view) else { return }
+        shared?.set(projection, forKey: NestFamilyWidgetSnapshot.key)
+        for kind in ["NestTodaySummary", "NestFamilySchedule", "NestFavoriteFolders"] {
+            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        }
+    }
+    #endif
 
     func access(_ operation: (NestLocalWorkspace) async throws -> [NestVisibleRecord]) async throws -> [NestVisibleRecord] {
         guard !closed else { throw NestCloudError.sessionRejected }
@@ -336,12 +370,14 @@ struct FamilyBetaGate: View {
     @State private var attemptedRestore = false
     @State private var quickExpenseRequest: UUID?
     @State private var widgetOwner: String?
+    @State private var widgetRequest: NestFamilyWidgetRequest?
     var body: some View {
         Group { content }
             .task { await restoreOnce() }
             .onOpenURL { url in
                 if NestExpenseQuickRoute.matches(url) { quickExpenseRequest = UUID() }
                 else if let owner = NestWidgetRoute.owner(from: url) { widgetOwner = owner }
+                else if let route = NestFamilyWidgetRoute(url: url) { widgetRequest = .init(route: route) }
             }
     }
     @ViewBuilder
@@ -350,8 +386,8 @@ struct FamilyBetaGate: View {
             #if os(iOS)
             ModernDashboardFixture(family: account, exit: {
                 Task { await account.close(); self.account = nil; exit() }
-            }, quickExpenseRequest: $quickExpenseRequest, widgetOwner: $widgetOwner)
-                .onReceive(account.$closed) { closed in if closed { self.account = nil } }
+            }, quickExpenseRequest: $quickExpenseRequest, widgetOwner: $widgetOwner, widgetRequest: $widgetRequest)
+                .onReceive(account.$closed) { closed in if closed { self.account = nil; widgetRequest = nil; widgetOwner = nil; quickExpenseRequest = nil } }
             #elseif os(macOS)
             MacDashboard(family: account, exit: {
                 Task { await account.close(); self.account = nil; exit() }
@@ -396,6 +432,8 @@ struct FamilyBetaGate: View {
         if !UserDefaults.standard.bool(forKey: "nest.cleanStart.widgets.v2") {
             let shared = UserDefaults(suiteName: WidgetSnapshot.group)
             shared?.removeObject(forKey: WidgetSnapshot.storageKey)
+            shared?.removeObject(forKey: NestFamilyWidgetSnapshot.key)
+            shared?.removeObject(forKey: NestExpenseWidgetSnapshot.key)
             shared?.removeObject(forKey: "nest-demo-widget-summary-v1")
             shared?.removeObject(forKey: "nest-demo-workspace-enabled-v1")
             UserDefaults.standard.set(true, forKey: "nest.cleanStart.widgets.v2")

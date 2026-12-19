@@ -11,8 +11,18 @@ struct ModernDashboardFixture: View {
     let exit: (() -> Void)?
     @Binding private var quickExpenseRequest: UUID?
     @Binding private var widgetOwner: String?
-    init(family: FamilyBetaSession? = nil, exit: (() -> Void)? = nil, quickExpenseRequest: Binding<UUID?> = .constant(nil), widgetOwner: Binding<String?> = .constant(nil)) {
-        self.family = family; self.exit = exit; _quickExpenseRequest = quickExpenseRequest; _widgetOwner = widgetOwner
+    @Binding private var widgetRequest: NestFamilyWidgetRequest?
+    @State private var widgetLocation: NestSpaceLocation?
+    @State private var widgetFolderID: String?
+    @State private var widgetQuick = false
+    @State private var widgetFolderChooser = false
+    @State private var widgetPhotos = false
+    @State private var openFoldersAfterPhotos = false
+    @State private var spaceAfterChooser: NestFamilySpace?
+    @State private var creationDraftKey = "new-task-event"
+    @State private var initialCreationKind = "task"
+    init(family: FamilyBetaSession? = nil, exit: (() -> Void)? = nil, quickExpenseRequest: Binding<UUID?> = .constant(nil), widgetOwner: Binding<String?> = .constant(nil), widgetRequest: Binding<NestFamilyWidgetRequest?> = .constant(nil)) {
+        self.family = family; self.exit = exit; _quickExpenseRequest = quickExpenseRequest; _widgetOwner = widgetOwner; _widgetRequest = widgetRequest
     }
     @State private var syncCadence = NestSyncCadence()
     @State private var syncing = false
@@ -113,6 +123,42 @@ struct ModernDashboardFixture: View {
         .onChange(of: widgetOwner, initial: true) { _, value in
             if let value, owners.contains(value) { selectedInitialFilter = true; owner = value; selectedDate = Date(); tab = 0; widgetOwner = nil }
         }
+        .onChange(of: widgetRequest, initial: true) { _, _ in consumeWidgetRequest() }
+        .onChange(of: ready) { _, _ in consumeWidgetRequest() }
+        .confirmationDialog("Быстрые действия", isPresented: $widgetQuick, titleVisibility: .visible) {
+            Button("Задача") { openWidgetRoute(.task) }
+            Button("Событие") { openWidgetRoute(.event) }
+            Button("Расход") { quickExpenseRequest = UUID() }
+            Button("Фото и документы") { openWidgetRoute(.photos) }
+            Button("Отмена", role: .cancel) {}
+        }
+        .sheet(isPresented: $widgetFolderChooser, onDismiss: {
+            if let space = spaceAfterChooser, family?.closed == false {
+                widgetLocation = nil; widgetFolderID = nil; selectedSpace = space
+            }
+            spaceAfterChooser = nil
+        }) {
+            NavigationStack {
+                List(NestFamilySpaces.spaces) { space in
+                    Button {
+                        spaceAfterChooser = space
+                        widgetFolderChooser = false
+                    } label: { Label(space.title, systemImage: space.icon) }
+                }.navigationTitle("Семейные папки")
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { widgetFolderChooser = false } } }
+            }
+        }
+        .sheet(isPresented: $widgetPhotos, onDismiss: {
+            if openFoldersAfterPhotos, family?.closed == false { widgetFolderChooser = true }
+            openFoldersAfterPhotos = false
+        }) {
+            if let family {
+                WidgetFileDestinationPicker(rows: rows, family: family) {
+                    openFoldersAfterPhotos = true
+                    widgetPhotos = false
+                }
+            }
+        }
         .onOpenURL { url in
             if family != nil, let group = NestWidgetRoute.owner(from: url) {
                 selectedInitialFilter = true; owner = group; selectedDate = Date(); tab = 0; return
@@ -140,9 +186,9 @@ struct ModernDashboardFixture: View {
                 try await save(record, type: type, fields: fields, id: id)
             }
         }
-        .sheet(item: $selectedSpace) { space in
+        .sheet(item: $selectedSpace, onDismiss: { widgetLocation = nil; widgetFolderID = nil }) { space in
             FamilySpaceFolderView(space: space, rows: rows, busy: busy || !ready,
-                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry, saveContent: saveSpaceContent, saveTask: saveSpaceTask, restTimer: family?.restTimer, attachmentFamily: family, moveList: moveSpaceList,
+                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry, saveContent: saveSpaceContent, saveTask: saveSpaceTask, restTimer: family?.restTimer, attachmentFamily: family, moveList: moveSpaceList, widgetLocation: widgetLocation, widgetFolderID: widgetFolderID,
                 deleteRecord: { try await setDeleted($0, deleted: true) })
         }
         .sheet(item: $listEditing) { record in
@@ -156,9 +202,49 @@ struct ModernDashboardFixture: View {
             }
         }
         .sheet(isPresented: $creating) {
-            ExpandedFixtureEditor(record: nil, defaultOwner: ["a+g","d+g"].contains(owner) ? String(owner.prefix(1)) : owner, defaultDate: creatingUndated ? "" : day, draftStore: family?.drafts) { type, fields, id in
+            ExpandedFixtureEditor(record: nil, defaultOwner: ["a+g","d+g"].contains(owner) ? String(owner.prefix(1)) : owner, defaultDate: creatingUndated ? "" : day, draftStore: family?.drafts, initialKind: initialCreationKind, creationKey: creationDraftKey) { type, fields, id in
                 try await save(nil, type: type, fields: fields, id: id)
             }
+        }
+    }
+
+    private func consumeWidgetRequest() {
+        guard ready, family?.closed == false, let request = widgetRequest else { return }
+        // A deep link must not close a user's open editor or overwrite a draft.
+        guard !creating, editing == nil, selectedSpace == nil, listEditing == nil,
+              extrasRecord == nil, !widgetPhotos, !widgetFolderChooser, quickExpenseRequest == nil, !busy else {
+            widgetRequest = nil
+            return
+        }
+        widgetRequest = nil
+        openWidgetRoute(request.route)
+    }
+
+    private func openWidgetRoute(_ route: NestFamilyWidgetRoute) {
+        guard ready, family?.closed == false else { return }
+        switch route {
+        case .task, .event:
+            tab = 0; selectedDate = Date(); creatingUndated = false
+            initialCreationKind = route == .event ? "event" : "task"
+            creationDraftKey = "widget-new-" + initialCreationKind
+            creating = true
+        case .quick: widgetQuick = true
+        case .photos: widgetPhotos = true
+        case .expenses: tab = 5
+        case .schedule: tab = 1; selectedDate = Date()
+        case .folders: widgetFolderChooser = true
+        case .day(let filter):
+            selectedInitialFilter = true
+            owner = owners.contains(filter) ? filter : "all"
+            selectedDate = Date(); tab = 0
+        case .folder(let location, let id):
+            guard let record = rows.first(where: { $0.id == id && $0.record.row.data.deleted != true }),
+                  NestFamilySpaces.location(of: record.record) == location,
+                  NestFamilyContent(record: record.record).kind == .folder,
+                  let space = NestFamilySpaces.spaces.first(where: { $0.id == location.space }) else {
+                widgetFolderChooser = true; return
+            }
+            tab = 0; widgetLocation = location; widgetFolderID = id; selectedSpace = space
         }
     }
 
@@ -183,7 +269,7 @@ struct ModernDashboardFixture: View {
     }
 
     private var addButton: some View {
-        Button { creatingUndated = false; creating = true } label: {
+        Button { creationDraftKey = "new-task-event"; initialCreationKind = "task"; creatingUndated = false; creating = true } label: {
             Image(systemName: "plus").font(.headline).frame(minWidth: 44, minHeight: 44)
         }.accessibilityLabel("Добавить задачу или событие")
             .disabled(!ready || busy)
@@ -388,7 +474,7 @@ struct ModernDashboardFixture: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { searchButton }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { creatingUndated = true; creating = true } label: {
+                Button { creationDraftKey = "new-task-event"; initialCreationKind = "task"; creatingUndated = true; creating = true } label: {
                     Image(systemName: "plus").font(.headline).frame(minWidth: 44, minHeight: 44)
                 }.accessibilityLabel("Добавить задачу без срока").disabled(!ready || busy)
             }
@@ -776,5 +862,43 @@ struct ModernDashboardFixture: View {
     }
 }
 
+
+@MainActor
+private struct WidgetFileDestinationPicker: View {
+    let rows: [NestVisibleRecord]
+    let family: FamilyBetaSession
+    let chooseSpace: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected: NestVisibleRecord?
+    private var targets: [NestVisibleRecord] {
+        rows.filter { $0.record.row.data.type == "list" && $0.record.row.data.deleted != true &&
+            $0.status != .reviewNeeded && NestFamilyContent(record: $0.record).kind == .files &&
+            NestFamilySpaces.location(of: $0.record) != nil }
+            .sorted { $0.record.row.data.title < $1.record.row.data.title }
+    }
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Куда добавить фото или PDF") {
+                    ForEach(targets) { row in
+                        Button { selected = row } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(row.record.row.data.title)
+                                if let location = NestFamilySpaces.location(of: row.record),
+                                   let space = NestFamilySpaces.spaces.first(where: { $0.id == location.space }) {
+                                    Text(space.title).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    if targets.isEmpty { Text("Создайте раздел «Фото и документы» в нужной папке.").foregroundStyle(.secondary) }
+                    Button("Открыть семейные папки", action: chooseSpace)
+                }
+            }.navigationTitle("Добавить вложение")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+                .sheet(item: $selected) { row in FamilyAttachmentView(family: family, entry: row) }
+        }
+    }
+}
 #endif
 

@@ -2,6 +2,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import NestCore
+#if os(iOS)
+import WidgetKit
+#endif
 
 private struct ExpenseExportDocument: FileDocument {
     static var readableContentTypes: [UTType] { [.commaSeparatedText, .json] }
@@ -45,10 +48,48 @@ final class ExpenseDemoModel: ObservableObject {
     @Published private(set) var syncNotice = ""
     private var journalStore: NestExpenseSyncStore?
     private var lab: NestExpenseSyncLab?
-    @Published private(set) var ledger = NestExpenseLedger()
-    @Published private(set) var ready = false
+    @Published private(set) var ledger = NestExpenseLedger() { didSet { publishWidgetExpenses() } }
+    @Published private(set) var ready = false { didSet { publishWidgetExpenses() } }
     @Published private(set) var busy = false
     @Published var error: String?
+    #if os(iOS)
+    private var expenseWidgetGeneration = UUID()
+    #endif
+    private func publishWidgetExpenses() {
+        #if os(iOS)
+        // Demo and sync-lab ledgers must never reach the real widget.
+        guard isConnected, familySession != nil else { return }
+        let generation = UUID()
+        expenseWidgetGeneration = generation
+        let shared = UserDefaults(suiteName: WidgetSnapshot.group)
+        guard ready, !sessionEnded, familySession?.closed == false, journal?.base != nil else {
+            shared?.removeObject(forKey: NestExpenseWidgetSnapshot.key)
+            WidgetCenter.shared.reloadTimelines(ofKind: "NestExpenseQuickDemo")
+            return
+        }
+        let current = ledger, day = Self.day()
+        Task { [weak self] in
+            let snapshot = await Task.detached(priority: .utility) {
+                try? NestExpenseWidgetSnapshot.make(ledger: current, day: day)
+            }.value
+            guard let self, !self.sessionEnded, self.familySession?.closed == false,
+                  self.expenseWidgetGeneration == generation, let snapshot else { return }
+            self.commitExpenseWidget(snapshot)
+        }
+        #endif
+    }
+    #if os(iOS)
+    private func commitExpenseWidget(_ snapshot: NestExpenseWidgetSnapshot) {
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        let shared = UserDefaults(suiteName: WidgetSnapshot.group)
+        if let oldData = shared?.data(forKey: NestExpenseWidgetSnapshot.key),
+           let old = try? JSONDecoder().decode(NestExpenseWidgetSnapshot.self, from: oldData),
+           snapshot.month == old.month, snapshot.totals == old.totals,
+           snapshot.created >= old.created, snapshot.created.timeIntervalSince(old.created) < 900 { return }
+        shared?.set(data, forKey: NestExpenseWidgetSnapshot.key)
+        WidgetCenter.shared.reloadTimelines(ofKind: "NestExpenseQuickDemo")
+    }
+    #endif
     private var store: NestExpenseStore?
     static let timeZone = TimeZone(identifier: "Europe/Minsk") ?? .current
     static func day(_ date: Date = Date()) -> String {
@@ -1230,3 +1271,4 @@ private struct ExpenseConnectedWorkspace: View {
 }
 
 #endif
+

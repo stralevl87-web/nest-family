@@ -1,124 +1,396 @@
 import SwiftUI
 import WidgetKit
+import AppIntents
 import NestCore
 
-struct SummaryEntry: TimelineEntry {
+enum NestWidgetAudience: String, AppEnum {
+    case personal, all, alexey = "a", diana = "d", common = "g"
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Чьи дела"
+    static var caseDisplayRepresentations: [Self: DisplayRepresentation] = [
+        .personal: "Мои и общие", .all: "Вся семья", .alexey: "Алексей",
+        .diana: "Диана", .common: "Общие"
+    ]
+}
+struct NestAgendaWidgetIntent: WidgetConfigurationIntent {
+    static var title: LocalizedStringResource = "Семейные дела"
+    static var description = IntentDescription("Выберите, чьи дела показывать. Названия событий можно скрыть.")
+    @Parameter(title: "Показывать", default: .personal) var audience: NestWidgetAudience
+    @Parameter(title: "Названия событий", default: false) var showTitles: Bool
+}
+
+enum NestFolderAudience: String, AppEnum {
+    case all, personal, alexey = "a", diana = "d", varya = "v", elya = "e", common = "g"
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Чьи папки"
+    static var caseDisplayRepresentations: [Self: DisplayRepresentation] = [
+        .all: "Вся семья", .personal: "Мои и общие", .alexey: "Алексей",
+        .diana: "Диана", .varya: "Варя", .elya: "Эля", .common: "Общие"
+    ]
+}
+struct NestFolderWidgetIntent: WidgetConfigurationIntent {
+    static var title: LocalizedStringResource = "Избранные папки"
+    static var description = IntentDescription("Показывает подпапки, отмеченные звёздочкой в NEST.")
+    @Parameter(title: "Папки", default: .all) var audience: NestFolderAudience
+}
+
+struct FamilyWidgetEntry: TimelineEntry {
     let date: Date
-    let snapshot: WidgetSnapshot?
-}
-struct SummaryProvider: TimelineProvider {
-    var storageKey = WidgetSnapshot.storageKey
-    func placeholder(in context: Context) -> SummaryEntry { .init(date: Date(), snapshot: nil) }
-    private func entry() -> SummaryEntry {
-        let data = UserDefaults(suiteName: WidgetSnapshot.group)?.data(forKey: storageKey)
-        let snapshot = data.flatMap { try? JSONDecoder().decode(WidgetSnapshot.self, from: $0) }
-        return SummaryEntry(date: Date(), snapshot: snapshot)
-    }
-    func getSnapshot(in context: Context, completion: @escaping (SummaryEntry) -> Void) { completion(entry()) }
-    func getTimeline(in context: Context, completion: @escaping (Timeline<SummaryEntry>) -> Void) {
-        let current = entry()
-        let refresh = current.date.addingTimeInterval(900)
-        var entries = [current]
-        if let snapshot = current.snapshot, snapshot.isCurrent(now: current.date) {
-            entries.append(SummaryEntry(date: snapshot.expiry(), snapshot: nil))
-        }
-        completion(Timeline(entries: entries, policy: .after(refresh)))
-    }
-}
-struct SummaryView: View {
-    let entry: SummaryEntry
-    var demo = false
-    private func route(_ owner: String) -> URL? {
-        if demo { return URL(string: "nest-family://demo/\(owner)") }
-        return NestWidgetRoute.url(owner: owner)
-    }
-    @Environment(\.widgetFamily) var family
-    private var fresh: Bool { entry.snapshot?.isCurrent(now: entry.date) == true }
-    private var remaining: Int { entry.snapshot?.counts["all"] ?? 0 }
-    private var total: Int { entry.snapshot?.totals["all"] ?? 0 }
-    private func ownerLine(_ name: String, key: String) -> some View {
-        Link(destination: route(key)!) {
-            HStack {
-                Text(name).font(.caption).lineLimit(1)
-                Spacer(minLength: 2)
-                Text("\(entry.snapshot?.counts[key] ?? 0)").font(.subheadline.weight(.semibold)).monospacedDigit()
-                Image(systemName: "chevron.right").font(.caption2)
-            }
-        }.accessibilityElement(children: .combine)
-            .accessibilityHint("Открыть дела в NEST")
-    }
-    var body: some View {
-        Group {
-            if family == .accessoryCircular {
-                if fresh { Gauge(value: Double(total-remaining), in: 0...Double(max(1,total))) { Text("NEST") } currentValueLabel: { Text("\(remaining)") }.gaugeStyle(.accessoryCircular) }
-                else { Image(systemName: "arrow.clockwise").accessibilityLabel("Откройте NEST") }
-            } else if family == .accessoryRectangular {
-                VStack(alignment: .leading) {
-                    Text("NEST · Сегодня").font(.headline)
-                    Text(fresh ? "Осталось: \(remaining)" : "Откройте NEST")
-                }
-            } else if family == .systemMedium && fresh {
-                HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(demo ? "NEST · Демо" : "NEST.").font(.headline)
-                        Text("\(remaining)").font(.system(size: 40, weight: .semibold, design: .rounded))
-                        Text("задач осталось").font(.caption)
-                        ProgressView(value: Double(total-remaining), total: Double(max(1,total)))
-                    }
-                    Divider()
-                    VStack(alignment: .leading, spacing: 8) {
-                        ownerLine("Алексей", key: "a")
-                        ownerLine("Диана", key: "d")
-                        ownerLine("Общие", key: "g")
-                    }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(demo ? "NEST · Демо" : "NEST.").font(.headline)
-                    Spacer(minLength: 0)
-                    if fresh {
-                        Text("\(remaining)").font(.system(size: 42, weight: .semibold, design: .rounded)).contentTransition(.numericText())
-                        Text("задач осталось").font(.caption)
-                        ProgressView(value: Double(total-remaining), total: Double(max(1,total)))
-                    } else {
-                        Image(systemName: "arrow.clockwise").font(.title2)
-                        Text("Откройте NEST").font(.subheadline)
-                        Text("Обновите данные").font(.caption).foregroundStyle(.secondary)
-                    }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            }
-        }
-        .widgetURL(route("all"))
-        .privacySensitive()
-        .containerBackground(for: .widget) { Color(red: 0.25, green: 0.41, blue: 0.34).opacity(0.13) }
-    }
-}
-struct NestSummaryWidget: Widget {
-    let kind = "NestTodaySummary"
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: SummaryProvider()) { entry in SummaryView(entry: entry) }
-            .configurationDisplayName("NEST — сегодня")
-            .description("Количество оставшихся семейных задач. Без названий и личных данных.")
-            .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
+    let snapshot: NestFamilyWidgetSnapshot?
+    let selection: String
+    let showTitles: Bool
+    var valid: NestFamilyWidgetSnapshot? {
+        snapshot.flatMap { $0.isUsable(now: date) ? $0 : nil }
     }
 }
 
-#if DEBUG
-struct NestDemoSummaryWidget: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "NestDemoToday", provider: SummaryProvider(storageKey: "nest-demo-widget-summary-v1")) {
-            SummaryView(entry: $0, demo: true)
+private func readFamilyWidget() -> NestFamilyWidgetSnapshot? {
+    guard let data = UserDefaults(suiteName: WidgetSnapshot.group)?.data(forKey: NestFamilyWidgetSnapshot.key),
+          data.count <= 128_000 else { return nil }
+    return try? JSONDecoder().decode(NestFamilyWidgetSnapshot.self, from: data)
+}
+private func familyTimeline(selection: String, showTitles: Bool) -> Timeline<FamilyWidgetEntry> {
+    let now = Date(), snapshot = readFamilyWidget()
+    let entry = FamilyWidgetEntry(date: now, snapshot: snapshot, selection: selection, showTitles: showTitles)
+    var entries = [entry]
+    let c = NestCalendar.calendar()
+    // Refresh around event starts, stale-data boundary, and midnight.
+    if let snapshot, snapshot.isUsable(now: now) {
+        let expiry = snapshot.summary.expiry()
+        if expiry > now { entries.append(.init(date: expiry, snapshot: snapshot, selection: selection, showTitles: showTitles)) }
+        if let midnight = c.dateInterval(of: .day, for: now)?.end {
+            entries.append(.init(date: midnight, snapshot: nil, selection: selection, showTitles: showTitles))
         }
-        .configurationDisplayName("NEST · Демо")
-        .description("Только синтетические задачи, отдельно от семейного аккаунта.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        for event in snapshot.nextEvents(selection, now: now) where event.day == snapshot.summary.day && !event.time.isEmpty {
+            let parts = event.time.split(separator: ":").compactMap { Int($0) }
+            if parts.count == 2,
+               let start = c.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: now)?.addingTimeInterval(60),
+               start > now {
+                entries.append(.init(date: start, snapshot: snapshot, selection: selection, showTitles: showTitles))
+            }
+        }
+    }
+    var seen = Set<Date>()
+    return Timeline(entries: entries.sorted { $0.date < $1.date }.filter { seen.insert($0.date).inserted }, policy: .after(now.addingTimeInterval(900)))
+}
+struct AgendaWidgetProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> FamilyWidgetEntry {
+        .init(date: Date(), snapshot: nil, selection: "personal", showTitles: false)
+    }
+    func snapshot(for configuration: NestAgendaWidgetIntent, in context: Context) async -> FamilyWidgetEntry {
+        .init(date: Date(), snapshot: readFamilyWidget(), selection: configuration.audience.rawValue, showTitles: configuration.showTitles)
+    }
+    func timeline(for configuration: NestAgendaWidgetIntent, in context: Context) async -> Timeline<FamilyWidgetEntry> {
+        familyTimeline(selection: configuration.audience.rawValue, showTitles: configuration.showTitles)
     }
 }
-#endif
+struct FolderWidgetProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> FamilyWidgetEntry {
+        .init(date: Date(), snapshot: nil, selection: "all", showTitles: true)
+    }
+    func snapshot(for configuration: NestFolderWidgetIntent, in context: Context) async -> FamilyWidgetEntry {
+        .init(date: Date(), snapshot: readFamilyWidget(), selection: configuration.audience.rawValue, showTitles: true)
+    }
+    func timeline(for configuration: NestFolderWidgetIntent, in context: Context) async -> Timeline<FamilyWidgetEntry> {
+        familyTimeline(selection: configuration.audience.rawValue, showTitles: true)
+    }
+}
+
+struct NestWidgetStyle {
+    static let green = Color(red: 0.30, green: 0.45, blue: 0.34)
+    static let warm = Color(red: 0.95, green: 0.93, blue: 0.88)
+    static let dark = Color(red: 0.15, green: 0.19, blue: 0.16)
+    static func memberColor(_ key: String) -> Color {
+        switch key {
+        case "a": return Color(red: 0.32, green: 0.49, blue: 0.68)
+        case "d": return Color(red: 0.66, green: 0.37, blue: 0.54)
+        case "v": return Color(red: 0.42, green: 0.58, blue: 0.31)
+        case "e": return Color(red: 0.69, green: 0.53, blue: 0.31)
+        default: return green
+        }
+    }
+    static func member(_ key: String) -> String {
+        ["a":"Лёша", "d":"Диана", "v":"Варя", "e":"Эля", "g":"Общие"][key] ?? "Общие"
+    }
+}
+private struct WidgetTitle: View {
+    let title: String
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("NEST.").font(.caption.weight(.bold)).foregroundStyle(.primary)
+            Spacer(minLength: 2)
+            Text(title).font(.caption2.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+}
+private struct WidgetNoData: View {
+    let text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Image(systemName: "arrow.clockwise").font(.title2)
+            Text(text).font(.subheadline.weight(.medium))
+            Text("Откройте NEST").font(.caption2).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+}
+private struct WidgetEventLine: View {
+    let event: NestWidgetEvent
+    let now: Date
+    let showTitle: Bool
+    var compact = false
+    private var when: String {
+        if event.day == NestCalendar.key(now) { return event.time.isEmpty ? "Весь день" : event.time }
+        let day = String(event.day.suffix(2)) + "." + String(event.day.dropFirst(5).prefix(2))
+        return event.time.isEmpty ? day : day + " · " + event.time
+    }
+    var body: some View {
+        HStack(spacing: 7) {
+            RoundedRectangle(cornerRadius: 2).fill(NestWidgetStyle.memberColor(event.member)).frame(width: 3, height: 26)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(showTitle ? event.title : "Событие").font(.subheadline.weight(.medium)).lineLimit(1)
+                Text(when + (compact ? "" : " · " + NestWidgetStyle.member(event.member)))
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }.privacySensitive()
+    }
+}
+private struct WidgetUpdateLabel: View {
+    let entry: FamilyWidgetEntry
+    var body: some View {
+        if let valid = entry.valid, !valid.summary.isCurrent(now: entry.date) {
+            Text("Локальная копия · " + valid.summary.created.formatted(date: .omitted, time: .shortened))
+                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+}
+struct NestTodayView: View {
+    let entry: FamilyWidgetEntry
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        Group {
+            if let snapshot = entry.valid {
+                let count = snapshot.counts(entry.selection)
+                let next = snapshot.nextEvents(entry.selection, now: entry.date)
+                if family == .accessoryCircular && !snapshot.summary.isCurrent(now: entry.date) {
+                    Image(systemName: "arrow.clockwise").accessibilityLabel("Откройте NEST")
+                } else if family == .accessoryCircular {
+                    Gauge(value: Double(max(0, count.total - count.remaining)), in: 0...Double(max(1, count.total))) {
+                        Text("NEST")
+                    } currentValueLabel: { Text("\(count.remaining)") }.gaugeStyle(.accessoryCircular)
+                } else if family == .accessoryRectangular {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("NEST · Задачи").font(.headline)
+                        Text(snapshot.summary.isCurrent(now: entry.date) ? "Осталось \(count.remaining)" : "Откройте NEST").font(.caption)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 7) {
+                        WidgetTitle(title: "Сегодня")
+                        HStack(alignment: .center, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(count.total - count.remaining)/\(count.total)")
+                                    .font(.system(size: family == .systemSmall ? 30 : 36, weight: .semibold, design: .rounded))
+                                    .minimumScaleFactor(0.65).lineLimit(1)
+                                Text("Дел выполнено").font(.caption2).foregroundStyle(.secondary)
+                                ProgressView(value: Double(max(0, count.total - count.remaining)), total: Double(max(1, count.total)))
+                                    .tint(NestWidgetStyle.green)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            if family != .systemSmall {
+                                Divider()
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Ближайшее").font(.caption2).foregroundStyle(.secondary)
+                                    if let event = next.first { WidgetEventLine(event: event, now: entry.date, showTitle: entry.showTitles, compact: true) }
+                                    else { Text("Нет событий").font(.caption) }
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        if family == .systemLarge {
+                            Divider()
+                            ForEach(Array(next.dropFirst().prefix(3))) { event in
+                                WidgetEventLine(event: event, now: entry.date, showTitle: entry.showTitles)
+                            }
+                        } else if family == .systemSmall, let event = next.first {
+                            WidgetEventLine(event: event, now: entry.date, showTitle: entry.showTitles, compact: true)
+                        }
+                        if family != .systemSmall, entry.selection == "all" {
+                            HStack(spacing: 5) {
+                                ForEach(["a","d","g"], id: \.self) { member in
+                                    if let url = NestFamilyWidgetRoute.day(member).url {
+                                        Link(destination: url) {
+                                            Text(NestWidgetStyle.member(member) + " " + String(snapshot.counts(member).remaining))
+                                                .font(.caption2.weight(.medium)).lineLimit(1)
+                                        }.foregroundStyle(NestWidgetStyle.memberColor(member))
+                                    }
+                                    if member != "g" { Spacer(minLength: 0) }
+                                }
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        WidgetUpdateLabel(entry: entry)
+                    }
+                }
+            } else if family == .accessoryCircular {
+                Image(systemName: "arrow.clockwise").accessibilityLabel("Откройте NEST")
+            } else if family == .accessoryRectangular {
+                Text("Откройте NEST").font(.headline)
+            } else {
+                WidgetNoData(text: "Сегодня")
+            }
+        }
+        .widgetURL(NestFamilyWidgetRoute.day(entry.valid?.filter(entry.selection) ?? "all").url)
+        .privacySensitive()
+        .containerBackground(for: .widget) { scheme == .dark ? NestWidgetStyle.dark : NestWidgetStyle.warm }
+    }
+}
+struct NestScheduleView: View {
+    let entry: FamilyWidgetEntry
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        Group {
+            if let snapshot = entry.valid {
+                let events = snapshot.nextEvents(entry.selection, now: entry.date)
+                if family == .accessoryRectangular {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("NEST · Событие").font(.headline)
+                        if !snapshot.summary.isCurrent(now: entry.date) {
+                            Text("Откройте NEST").font(.caption)
+                        } else if let first = events.first {
+                            Text(first.day == NestCalendar.key(entry.date) ? (first.time.isEmpty ? "Весь день" : first.time) : first.day)
+                                .font(.caption)
+                        } else { Text("Нет событий").font(.caption) }
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: family == .systemLarge ? 9 : 5) {
+                        WidgetTitle(title: "Расписание")
+                        if events.isEmpty { Text("Нет ближайших событий").font(.subheadline).foregroundStyle(.secondary) }
+                        ForEach(Array(events.prefix(family == .systemLarge ? 5 : 2))) { event in
+                            WidgetEventLine(event: event, now: entry.date, showTitle: entry.showTitles)
+                        }
+                        Spacer(minLength: 0)
+                        WidgetUpdateLabel(entry: entry)
+                    }
+                }
+            } else if family == .accessoryRectangular { Text("Откройте NEST").font(.headline) }
+            else { WidgetNoData(text: "Расписание") }
+        }.widgetURL(NestFamilyWidgetRoute.schedule.url)
+            .privacySensitive().containerBackground(for: .widget) { scheme == .dark ? NestWidgetStyle.dark : NestWidgetStyle.warm }
+    }
+}
+struct NestFavoriteFoldersView: View {
+    let entry: FamilyWidgetEntry
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var scheme
+    private var folders: [NestWidgetFolder] { entry.valid?.favoriteFolders(entry.selection) ?? [] }
+    private func tile(_ folder: NestWidgetFolder) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Image(systemName: "folder.fill").foregroundStyle(NestWidgetStyle.memberColor(folder.location.space)).font(.title3)
+            Text(folder.title).font(.caption.weight(.semibold)).lineLimit(1)
+            Text(NestWidgetStyle.member(folder.location.space)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            WidgetTitle(title: "Избранное")
+            if entry.valid == nil { WidgetNoData(text: "Папки") }
+            else if folders.isEmpty {
+                Text("Отметьте подпапку звёздочкой в NEST.").font(.caption).foregroundStyle(.secondary)
+            } else if family == .systemSmall {
+                if let first = folders.first { tile(first) }
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 10) {
+                    ForEach(Array(folders.prefix(family == .systemLarge ? 6 : 4))) { folder in
+                        if let url = NestFamilyWidgetRoute.folder(folder.location, folder.id).url {
+                            Link(destination: url) { tile(folder) }
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            WidgetUpdateLabel(entry: entry)
+        }
+        .widgetURL(family == .systemSmall ? (folders.first.flatMap { NestFamilyWidgetRoute.folder($0.location, $0.id).url } ?? NestFamilyWidgetRoute.folders.url) : NestFamilyWidgetRoute.folders.url)
+        .privacySensitive().containerBackground(for: .widget) { scheme == .dark ? NestWidgetStyle.dark : NestWidgetStyle.warm }
+    }
+}
+
+struct NestSummaryWidget: Widget {
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: "NestTodaySummary", intent: NestAgendaWidgetIntent.self, provider: AgendaWidgetProvider()) { NestTodayView(entry: $0) }
+            .configurationDisplayName("NEST — сегодня")
+            .description("Задачи, прогресс и ближайшие события.")
+            .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular])
+    }
+}
+struct NestScheduleWidget: Widget {
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: "NestFamilySchedule", intent: NestAgendaWidgetIntent.self, provider: AgendaWidgetProvider()) { NestScheduleView(entry: $0) }
+            .configurationDisplayName("NEST — расписание")
+            .description("Ближайшие события семейного календаря.")
+            .supportedFamilies([.systemMedium, .systemLarge, .accessoryRectangular])
+    }
+}
+struct NestFoldersWidget: Widget {
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: "NestFavoriteFolders", intent: NestFolderWidgetIntent.self, provider: FolderWidgetProvider()) { NestFavoriteFoldersView(entry: $0) }
+            .configurationDisplayName("NEST — избранное")
+            .description("Быстрый доступ к отмеченным звёздочкой подпапкам.")
+            .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
+struct NestQuickWidgetEntry: TimelineEntry { let date: Date }
+struct NestQuickWidgetProvider: TimelineProvider {
+    func placeholder(in context: Context) -> NestQuickWidgetEntry { .init(date: Date()) }
+    func getSnapshot(in context: Context, completion: @escaping (NestQuickWidgetEntry) -> Void) { completion(.init(date: Date())) }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<NestQuickWidgetEntry>) -> Void) {
+        completion(Timeline(entries: [.init(date: Date())], policy: .never))
+    }
+}
+struct NestQuickWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var scheme
+    private func action(_ title: String, symbol: String, color: Color, url: URL) -> some View {
+        Link(destination: url) {
+            VStack(spacing: 5) {
+                Image(systemName: symbol).font(.title2).foregroundStyle(color)
+                Text(title).font(.caption2.weight(.semibold)).lineLimit(1)
+            }.frame(maxWidth: .infinity)
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            WidgetTitle(title: "Добавить")
+            if family == .systemSmall {
+                Image(systemName: "plus.circle.fill").foregroundStyle(NestWidgetStyle.green).font(.largeTitle)
+                Text("Быстрые действия").font(.subheadline.weight(.semibold)).lineLimit(2)
+            } else {
+                HStack {
+                    action("Задача", symbol: "checkmark.circle", color: NestWidgetStyle.memberColor("a"), url: NestFamilyWidgetRoute.task.url!)
+                    action("Событие", symbol: "calendar.badge.plus", color: .purple, url: NestFamilyWidgetRoute.event.url!)
+                    action("Расход", symbol: "wallet.bifold", color: NestWidgetStyle.green, url: NestExpenseQuickRoute.url)
+                    action("Фото", symbol: "camera", color: NestWidgetStyle.memberColor("d"), url: NestFamilyWidgetRoute.photos.url!)
+                }
+            }
+            Spacer(minLength: 0)
+        }.widgetURL(NestFamilyWidgetRoute.quick.url)
+            .containerBackground(for: .widget) { scheme == .dark ? NestWidgetStyle.dark : NestWidgetStyle.warm }
+    }
+}
+struct NestQuickWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "NestFamilyQuick", provider: NestQuickWidgetProvider()) { _ in NestQuickWidgetView() }
+            .configurationDisplayName("NEST — быстрые действия")
+            .description("Добавляйте задачи, события, расходы и вложения.")
+            .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
 
 @main struct NestWidgetBundle: WidgetBundle {
     var body: some Widget {
         NestSummaryWidget()
+        NestScheduleWidget()
+        NestQuickWidget()
+        NestFoldersWidget()
         NestExpenseQuickWidget()
     }
 }
