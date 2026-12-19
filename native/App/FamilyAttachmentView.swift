@@ -23,6 +23,9 @@ struct FamilyAttachmentView: View {
     let entry: NestVisibleRecord
     @Environment(\.dismiss) private var dismiss
     @State private var records: [NestAttachment] = []
+    @State private var mode = "balanced"
+    @State private var review: NestPendingAttachment?
+    @State private var notice: String?
     @State private var photo: PhotosPickerItem?
     @State private var importing = false
     @State private var busy = false
@@ -40,13 +43,20 @@ struct FamilyAttachmentView: View {
             List {
                 Section {
                     Text(entry.record.row.data.title).font(.headline)
-                    PhotosPicker(selection: $photo, matching: .images) {
+                    Picker("Качество фото", selection: $mode) {
+                        Text("Экономное").tag("small")
+                        Text("Оптимальное").tag("balanced")
+                        Text("Оригинал JPEG/PNG").tag("original")
+                    }.disabled(busy || pending != nil)
+                    Text("PDF сохраняются без изменений. Для HEIC выберите преобразование в JPEG.").font(.caption).foregroundStyle(.secondary)
+                    PhotosPicker(selection: $photo, matching: .images, preferredItemEncoding: .current) {
                         Label("Добавить фото или скриншот", systemImage: "photo.on.rectangle")
                     }.disabled(busy || pending != nil || !queueReady || queueUnreadable)
                     Button { importing = true } label: { Label("Добавить файл PDF или фото", systemImage: "paperclip") }
                         .disabled(busy || pending != nil || !queueReady || queueUnreadable)
                     Text("До 10 МБ на файл. Незавершённая загрузка сохраняется на этом устройстве.").font(.caption).foregroundStyle(.secondary)
                 }
+                if let notice { Text(notice).font(.caption).foregroundStyle(.secondary) }
                 if busy { ProgressView("Загрузка…") }
                 if let error { Text(error).font(.caption).foregroundStyle(.red) }
                 if let pending {
@@ -99,6 +109,7 @@ struct FamilyAttachmentView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(busy) }
             }
             .task {
+                mode = UserDefaults.standard.string(forKey: family.storageKey + ".mode") ?? "balanced"
                 await restorePending()
                 await refresh()
                 if let pending, family.networkAvailable { await upload(pending) }
@@ -110,7 +121,32 @@ struct FamilyAttachmentView: View {
                 if count == 0, family.networkAvailable, let pending { Task { await upload(pending) } }
             }
             .onChange(of: family.closed) { _, closed in
-                if closed { records = []; pending = nil; preview = nil; dismiss() }
+                if closed { records = []; pending = nil; review = nil; preview = nil; dismiss() }
+            }
+            .onChange(of: mode) { _, value in UserDefaults.standard.set(value, forKey: family.storageKey + ".mode") }
+            .sheet(item: $review) { item in
+                NavigationStack {
+                    VStack {
+                        Text(ByteCountFormatter.string(fromByteCount: Int64(item.data.count), countStyle: .file))
+                        ScrollView([.vertical,.horizontal]) {
+                            #if os(macOS)
+                            if let image = NSImage(data: item.data) { Image(nsImage: image) }
+                            #else
+                            if let image = UIImage(data: item.data) { Image(uiImage: image) }
+                            #endif
+                        }
+                        if let error { Text(error).foregroundStyle(.red) }
+                    }.navigationTitle("Проверьте читаемость")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Отмена") { review = nil }.disabled(busy) }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Сохранить") { Task { await accept(item) } }.disabled(busy)
+                        }
+                    }
+                }.interactiveDismissDisabled(busy)
+                #if os(macOS)
+                .frame(minWidth: 440, minHeight: 420)
+                #endif
             }
             .onChange(of: photo) { _, item in
                 guard let item else { return }
@@ -120,11 +156,11 @@ struct FamilyAttachmentView: View {
                     defer { busy = false; photo = nil }
                     do {
                         guard let raw = try await item.loadTransferable(type: Data.self), !family.closed else { throw NestCloudError.invalidResponse }
-                        let prepared = try Self.prepare(raw, name: "Фото")
-                        try await stage(prepared)
-                        busy = false
-                        if family.networkAvailable { await upload(prepared) }
-                    } catch { self.error = "Не удалось прочитать фото. Выберите другое изображение." }
+                        let quality = mode
+                        let prepared = try await Task.detached { try Self.prepare(raw, name: "Фото", mode: quality) }.value
+                        guard !family.closed else { return }
+                        error = nil; review = prepared
+                    } catch { self.error = "Проверьте формат и размер. Для HEIC или фото более 10 МБ выберите оптимальное качество." }
                 }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, .image], allowsMultipleSelection: false) { result in
@@ -135,12 +171,16 @@ struct FamilyAttachmentView: View {
                         guard let url = try result.get().first else { return }
                         let scoped = url.startAccessingSecurityScopedResource()
                         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                        guard size > 0, size <= 40 * 1024 * 1024 else { throw NestCloudError.invalidResponse }
-                        let prepared = try Self.prepare(Data(contentsOf: url), name: url.deletingPathExtension().lastPathComponent)
-                        try await stage(prepared)
-                        busy = false
-                        if family.networkAvailable { await upload(prepared) }
+                        let quality = mode
+                        let prepared = try await Task.detached {
+                            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                            guard size > 0, size <= 40 * 1024 * 1024 else { throw NestCloudError.invalidResponse }
+                            return try Self.prepare(Data(contentsOf: url), name: url.deletingPathExtension().lastPathComponent, mode: quality)
+                        }.value
+                        guard !family.closed else { return }
+                        busy = false; error = nil
+                        if NestAttachmentKind.detect(prepared.data) == .pdf { await accept(prepared) }
+                        else { review = prepared }
                     } catch { self.error = "Не удалось прочитать файл. Допустимы PDF до 10 МБ и фотографии." }
                 }
             }
@@ -158,26 +198,28 @@ struct FamilyAttachmentView: View {
         #endif
     }
 
-    private static func prepare(_ input: Data, name: String) throws -> NestPendingAttachment {
+    nonisolated private static func prepare(_ input: Data, name: String, mode: String) throws -> NestPendingAttachment {
         guard !input.isEmpty, input.count <= 40 * 1024 * 1024 else { throw NestCloudError.invalidResponse }
         let data: Data
         let kind: NestAttachmentKind
-        if let detected = NestAttachmentKind.detect(input), input.count <= NestAttachment.maxBytes {
+        if let detected = NestAttachmentKind.detect(input), input.count <= NestAttachment.maxBytes, detected == .pdf || mode == "original" {
             data = input; kind = detected
         } else {
-            guard NestAttachmentKind.detect(input) != .pdf,
+            guard mode != "original", NestAttachmentKind.detect(input) != .pdf,
                   let source = CGImageSourceCreateWithData(input as CFData, nil),
                   let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 2500
+                    kCGImageSourceThumbnailMaxPixelSize: mode == "small" ? 1600 : 2500
                   ] as CFDictionary) else { throw NestCloudError.invalidResponse }
             let output = NSMutableData()
             guard let dest = CGImageDestinationCreateWithData(output as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil)
             else { throw NestCloudError.invalidResponse }
-            CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+            CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: mode == "small" ? 0.62 : 0.83] as CFDictionary)
             guard CGImageDestinationFinalize(dest) else { throw NestCloudError.invalidResponse }
-            data = output as Data; kind = .jpeg
+            if let original = NestAttachmentKind.detect(input), input.count <= output.length {
+                data = input; kind = original
+            } else { data = output as Data; kind = .jpeg }
         }
         let safe = name.unicodeScalars.map { scalar in
             CharacterSet.controlCharacters.contains(scalar) || scalar == "/" || scalar == "\\" ? "_" : String(scalar)
@@ -185,6 +227,14 @@ struct FamilyAttachmentView: View {
         let filename = String((safe.isEmpty ? "Вложение" : safe).prefix(75)) + "." + kind.suffix
         _ = try NestAttachment.validateFile(data, filename: filename)
         return NestPendingAttachment(filename: filename, data: data)
+    }
+
+    private func accept(_ item: NestPendingAttachment) async {
+        guard !busy, !family.closed, pending == nil else { return }
+        busy = true; notice = nil
+        do { try await stage(item); review = nil; busy = false }
+        catch { busy = false; self.error = "Не удалось сохранить файл на устройстве."; return }
+        if family.networkAvailable { await upload(item) }
     }
 
     private func restorePending() async {
@@ -228,6 +278,18 @@ struct FamilyAttachmentView: View {
         defer { busy = false }
         do {
             let transport = try await family.attachmentTransport()
+            let existing = try await transport.list(entry: entryID)
+            for file in existing where !file.hidden && file.bytes == item.data.count && file.mime == NestAttachmentKind.detect(item.data) {
+                guard !family.closed else { return }
+                let bytes = try await cachedDownload(file, transport: transport)
+                if bytes == item.data {
+                    try await family.attachmentDrafts.clear(entry: entryID, expectedID: item.id)
+                    records = existing; pending = nil; error = nil
+                    notice = "Файл уже есть в этом разделе. Копия не создана."
+                    return
+                }
+            }
+            guard !family.closed else { return }
             try await transport.upload(entry: entryID, id: item.id, filename: item.filename, data: item.data)
             guard !family.closed else { return }
             try await family.attachmentDrafts.clear(entry: entryID, expectedID: item.id)
@@ -238,12 +300,22 @@ struct FamilyAttachmentView: View {
         }
     }
 
+    private func cachedDownload(_ file: NestAttachment, transport: NestAttachmentTransport) async throws -> Data {
+        if let data = await family.viewedFiles.get(file) { return data }
+        let data = try await transport.download(file)
+        guard !family.closed else { throw NestCloudError.sessionRejected }
+        try? await family.viewedFiles.put(data, file: file)
+        return data
+    }
+
     private func open(_ item: NestAttachment) async {
         guard !busy, !family.closed else { return }
         busy = true; defer { busy = false }
         do {
             let transport = try await family.attachmentTransport()
-            let data = try await transport.download(item)
+            let active = try await transport.list(entry: item.entryID)
+            guard active.contains(item), !item.hidden else { throw NestCloudError.unauthorized }
+            let data = try await cachedDownload(item, transport: transport)
             guard !family.closed else { return }
             preview = AttachmentPreview(attachment: item, data: data); error = nil
         } catch { self.error = "Не удалось открыть вложение. Проверьте связь." }
@@ -255,6 +327,7 @@ struct FamilyAttachmentView: View {
         do {
             let transport = try await family.attachmentTransport()
             try await transport.setHidden(item, hidden: hidden)
+            if hidden { await family.viewedFiles.remove(item) }
             let next = try await transport.list(entry: entryID)
             guard !family.closed else { return }
             records = next; error = nil

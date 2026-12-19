@@ -140,3 +140,30 @@ public actor NestAttachmentTransport {
         guard try JSONDecoder().decode(Bool.self, from: data) else { throw NestCloudError.invalidResponse }
     }
 }
+
+
+extension NestAttachmentTransport {
+    public func inventory() async throws -> [NestAttachment] {
+        let data = try await rpc("nest_storage_index_v3", ["p_family":family.uuidString])
+        let files = try JSONDecoder().decode([NestAttachment].self, from: data)
+        guard Set(files.map(\.id)).count == files.count else { throw NestCloudError.duplicateIDs }
+        for file in files { try file.validate(family: family, entry: file.entryID) }
+        return files
+    }
+    public func changeMarker() async throws -> String {
+        let data = try await rpc("nest_changes_v3", ["p_family":family.uuidString])
+        let marker = try JSONDecoder().decode(String.self, from: data)
+        guard marker.count == 32 else { throw NestCloudError.invalidResponse }
+        return marker
+    }
+    public func purge(_ file: NestAttachment) async throws {
+        try file.validate(family: family, entry: file.entryID)
+        guard file.hidden else { throw NestCloudError.invalidResponse }
+        let data = try await rpc("nest_storage_claim_v3", ["p_family":family.uuidString,"p_id":file.id.uuidString])
+        guard try JSONDecoder().decode(String.self, from: data) == file.path else { throw NestCloudError.invalidResponse }
+        _ = try await request(["storage","v1","object",bucket], method: "DELETE",
+            body: JSONEncoder().encode(["prefixes":[file.path]]), mime: "application/json")
+        let remaining = try await inventory()
+        guard !remaining.contains(where: { $0.id == file.id }) else { throw NestCloudError.invalidResponse }
+    }
+}

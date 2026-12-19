@@ -155,6 +155,7 @@ struct MacDashboard: View {
         }
     }
 
+    @State private var showingStorage = false
     private var settingsDetail: some View {
         Form {
             Section("Оформление") {
@@ -162,6 +163,13 @@ struct MacDashboard: View {
                     Text("Системная").tag(0)
                     Text("Светлая").tag(1)
                     Text("Тёмная").tag(2)
+                }
+            }
+            Section {
+                Button { showingStorage = true } label: {
+                    Label("Хранилище", systemImage: "externaldrive")
+                }.sheet(isPresented: $showingStorage) {
+                    FamilyStoragePanel(family: family, rows: rows)
                 }
             }
             Section("Мой профиль") {

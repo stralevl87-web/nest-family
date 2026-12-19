@@ -1,7 +1,7 @@
 import Foundation
 
 /// A pending upload must survive closing the sheet and application restart.
-public struct NestPendingAttachment: Codable, Equatable, Sendable {
+public struct NestPendingAttachment: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
     public let filename: String
     public let data: Data

@@ -481,6 +481,7 @@ struct ModernDashboardFixture: View {
         }
     }
 
+    @State private var showingStorage = false
     private var settings: some View {
         Form {
             Section("Оформление") {
@@ -491,8 +492,15 @@ struct ModernDashboardFixture: View {
                 }
             }.listRowBackground(NestTheme.surface)
             if let family {
+                Section {
+                    Button { showingStorage = true } label: {
+                        Label("Хранилище", systemImage: "externaldrive")
+                    }.sheet(isPresented: $showingStorage) {
+                        FamilyStoragePanel(family: family, rows: rows)
+                    }
+                }.listRowBackground(NestTheme.surface)
                 Section("Мой профиль") {
-                    DayProfileChoice(current: family.dayProfile) { profile in family.selectDayProfile(profile); owner = family.personalFilter }
+                DayProfileChoice(current: family.dayProfile) { profile in family.selectDayProfile(profile); owner = family.personalFilter }
                 }.listRowBackground(NestTheme.surface)
                 Section("Семейная синхронизация") {
                     Text(familyStatus).font(.footnote)

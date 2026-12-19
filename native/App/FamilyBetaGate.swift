@@ -15,6 +15,10 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     let workspace: NestLocalWorkspace
     let restTimer: RestTimerController
     let drafts: NestDraftStore
+    private var lastCloudMarker: String?
+    private var lastFullFetch = Date.distantPast
+    lazy var viewedFiles = NestFamilyFileCache(root: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory, identity: identity)
+    var storageKey: String { "nest.files." + identity.userID.uuidString + "." + identity.storageScope.uuidString }
     let attachmentDrafts: NestAttachmentDraftStore
     @Published private(set) var dayProfile: String = ""
     private var profileKey: String { "nest.day.profile." + identity.projectHost + "." + identity.userID.uuidString.lowercased() }
@@ -253,6 +257,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     func refresh() async throws -> [NestVisibleRecord] {
         let family = try await checkScope()
         let raw = try await cloud.readScoped(family: family, token: session.session.accessToken)
+        lastCloudMarker = nil
         let rows = try await workspace.acceptRead(raw)
         try await inspect()
         status = "Облачная копия обновлена. Локальные изменения сохранены."
@@ -260,8 +265,26 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         return rows
     }
     func sync() async throws -> [NestVisibleRecord] {
-        _ = try await checkScope()
+        let channel = try await attachmentTransport()
+        var marker: String?
+        if pending == 0 && conflict == nil { marker = try? await channel.changeMarker() }
+        guard !closed else { throw NestCloudError.sessionRejected }
+        // Probe before the full read. Never suppress local writes, unconfirmed receipts
+        // or a periodic full reconciliation. Older servers still use the full cycle.
+        if let marker, marker == lastCloudMarker, Date().timeIntervalSince(lastFullFetch) < 300,
+           pending == 0, conflict == nil {
+            let rows = try await currentProjection()
+            if rows.allSatisfy({ $0.status == .cloudCopy }) {
+                publish(rows)
+                return rows
+            }
+        }
+        lastCloudMarker = nil
         let result = try await workspace.syncCycle()
+        if result.accepted == 0 && result.remaining == 0 && result.conflict == nil {
+            lastCloudMarker = marker
+            lastFullFetch = Date()
+        }
         let rows = try await currentProjection()
         status = conflict == nil ? "Подтверждено: \(result.accepted). В очереди: \(pending)." : "Обнаружен конфликт. Требуется выбор версии."
         publish(rows)
@@ -353,6 +376,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
         networkMonitor.cancel()
         closed = true
         Self.forgetSession()
+        try? await viewedFiles.clear()
         await expenseModel?.closeConnection()
         expenseModel = nil
         await transport.invalidate()
