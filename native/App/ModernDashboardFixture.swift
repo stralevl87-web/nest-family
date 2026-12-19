@@ -182,15 +182,19 @@ struct ModernDashboardFixture: View {
         }
     }
 
+    @AppStorage("nest.ipad.sidebar.collapsed") private var collapsed = false
+    @Environment(\.dynamicTypeSize) private var textSize
+
     private var adaptiveDashboard: some View {
         GeometryReader { bounds in
             let wide = UIDevice.current.userInterfaceIdiom == .pad && bounds.size.width >= 800
+            let sideWidth: CGFloat = wide ? (collapsed ? 76 : min(258, bounds.size.width * 0.28)) : 0
             HStack(spacing: 0) {
                 if wide {
-                    tabletSidebar.frame(width: min(278, bounds.size.width * 0.29))
+                    tabletSidebar.frame(width: sideWidth)
                     Divider()
                 }
-                dashboardTabs(wide: wide)
+                dashboardTabs(wide: wide, columns: wide && bounds.size.width - sideWidth >= 700 && !textSize.isAccessibilitySize)
                     .opacity(paneSpace == nil ? 1 : 0)
                     .allowsHitTesting(paneSpace == nil)
                     .accessibilityHidden(paneSpace != nil)
@@ -205,9 +209,9 @@ struct ModernDashboardFixture: View {
         }
     }
 
-    private func dashboardTabs(wide: Bool) -> some View {
+    private func dashboardTabs(wide: Bool, columns: Bool) -> some View {
         TabView(selection: $tab) {
-            NavigationStack { today }
+            NavigationStack { today(wide: wide, columns: columns) }
                 .toolbar(wide ? Visibility.hidden : Visibility.automatic, for: .tabBar)
                 .tabItem { Label("День", systemImage: "sun.max") }.tag(0)
             NavigationStack { calendar }
@@ -247,46 +251,73 @@ struct ModernDashboardFixture: View {
     }
 
     private var tabletSidebar: some View {
-        List {
-            Section("NEST") {
-                sidebarTab("День", "sun.max", 0)
-                sidebarTab("Календарь", "calendar", 1)
-                sidebarTab("Расходы", "wallet.bifold", 5)
-                sidebarTab("Списки", "list.bullet", 4)
-                sidebarTab(family == nil ? "Ещё" : "Настройки", "gearshape", 3)
-            }
-            Section("Семейные папки") {
-                ForEach(NestFamilySpaces.spaces) { space in
-                    Button {
-                        paneSpace = space
-                    } label: {
-                        HStack {
-                            NestFamilyGlyph(member: space.id, size: 30)
-                            Text(space.title).foregroundStyle(.primary)
-                            Spacer()
-                        }
-                        .frame(minHeight: 38)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .listRowBackground(paneSpace?.id == space.id ? accent.opacity(0.16) : Color.clear)
+        VStack(spacing: 0) {
+            HStack {
+                if !collapsed {
+                    Text("NEST").font(.headline).foregroundStyle(accent)
+                    Spacer()
                 }
+                Button { collapsed.toggle() } label: {
+                    Image(systemName: "sidebar.left").font(.title3)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel(collapsed ? "Развернуть меню" : "Свернуть меню")
+            }
+            .padding(.horizontal, collapsed ? 0 : 16)
+            ScrollView {
+                VStack(spacing: 5) {
+                    sidebarTab("День", "sun.max", 0)
+                    sidebarTab("Календарь", "calendar", 1)
+                    sidebarTab("Расходы", "wallet.bifold", 5)
+                    sidebarTab("Списки", "list.bullet", 4)
+                    sidebarTab(family == nil ? "Ещё" : "Настройки", "gearshape", 3)
+                    Divider().padding(.vertical, 8)
+                    if !collapsed {
+                        Text("Семейные папки").font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, 10).padding(.bottom, 4)
+                    }
+                    ForEach(NestFamilySpaces.spaces) { space in
+                        sidebarRow(space.title, selected: paneSpace?.id == space.id,
+                                   action: { paneSpace = space }) {
+                            NestFamilyGlyph(member: space.id, size: 40)
+                        }
+                    }
+                }.padding(.horizontal, 8).padding(.vertical, 8)
             }
         }
-        .listStyle(.sidebar)
+        .background(NestTheme.adaptive(0xF4EFE5, 0x2A3B35).ignoresSafeArea())
     }
 
     private func sidebarTab(_ name: String, _ symbol: String, _ index: Int) -> some View {
-        Button {
+        sidebarRow(name, selected: paneSpace == nil && tab == index, action: {
             paneSpace = nil
             tab = index
-        } label: {
-            Label(name, systemImage: symbol)
-                .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                .contentShape(Rectangle())
+        }) {
+            Image(systemName: symbol).font(.title3).foregroundStyle(accent)
+                .frame(width: 40, height: 40)
+        }
+    }
+
+    private func sidebarRow<Glyph: View>(_ name: String, selected: Bool,
+        action: @escaping () -> Void, @ViewBuilder glyph: () -> Glyph) -> some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                glyph()
+                if !collapsed {
+                    Text(name).fontWeight(selected ? .semibold : .regular)
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(selected ? accent.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(paneSpace == nil && tab == index ? accent.opacity(0.16) : Color.clear)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func consumeWidgetRequest() {
@@ -386,7 +417,17 @@ struct ModernDashboardFixture: View {
         .accessibilityLabel("Чьи дела")
     }
 
-    private var notice: some View {
+    @ViewBuilder private var notice: some View {
+        if UIDevice.current.userInterfaceIdiom != .pad || !ready || !online || pending > 0 || error != nil {
+            syncNotice
+        }
+        if UIDevice.current.userInterfaceIdiom == .pad && conflict != nil {
+            Label("Конфликт изменений. Откройте настройки.", systemImage: "exclamationmark.triangle")
+                .font(.footnote).foregroundStyle(.orange)
+        }
+    }
+
+    private var syncNotice: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(!online ? "Офлайн · локальная копия" : syncing ? "Синхронизация…" : pending > 0 ? "Сохранено локально · в очереди: \(pending)" : "Семейная база", systemImage: !online ? "wifi.slash" : syncing ? "arrow.triangle.2.circlepath" : pending > 0 ? "internaldrive" : "checkmark.icloud")
                 .font(.caption)
@@ -400,11 +441,11 @@ struct ModernDashboardFixture: View {
         }
     }
 
-    private var today: some View {
+    private func today(wide: Bool, columns: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 dateStrip
-                FamilySpaceStrip { selectedSpace = $0 }
+                if !wide { FamilySpaceStrip { selectedSpace = $0 } }
                 if let family, ready, family.dayProfile.isEmpty {
                     DayProfileChoice { profile in family.selectDayProfile(profile); owner = family.personalFilter }
                 }
@@ -414,23 +455,16 @@ struct ModernDashboardFixture: View {
                 }
                 familyFilter
                 summary
-                if ready { dayContent }
-                NavigationLink {
-                    backlog
-                } label: {
-                    HStack {
-                        Label("Без срока", systemImage: "tray")
-                        Spacer()
-                        Text("\(undated.count)").monospacedDigit().foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                    }.font(.subheadline).padding(8)
-                }.buttonStyle(.plain)
-                notice
-                if ready {
-                    UpcomingAgendaView(entries: NestCalendar.upcoming(rows.map { $0.record.row }, after: day, owner: owner),
-                                       hasCurrentItems: NestCalendar.hasActiveAgenda(agenda),
-                                       openDay: { selectedDate = $0 })
-                        .id(day + ":" + owner)
+                let next = ready ? NestCalendar.upcoming(rows.map { $0.record.row }, after: day, owner: owner) : []
+                if columns && !next.isEmpty {
+                    HStack(alignment: .top, spacing: 16) {
+                        selectedAgenda.frame(maxWidth: .infinity, alignment: .leading)
+                        upcomingPanel(next, expanded: true)
+                            .frame(minWidth: 285, idealWidth: 325, maxWidth: 355)
+                    }
+                } else {
+                    selectedAgenda
+                    if !next.isEmpty { upcomingPanel(next, expanded: false) }
                 }
             }.padding(16)
         }
@@ -444,6 +478,30 @@ struct ModernDashboardFixture: View {
             }
             ToolbarItem(placement: .topBarTrailing) { addButton }
         }
+    }
+
+    private var selectedAgenda: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if ready { dayContent }
+            NavigationLink {
+                backlog
+            } label: {
+                HStack {
+                    Label("Без срока", systemImage: "tray")
+                    Spacer()
+                    Text("\(undated.count)").monospacedDigit().foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                }.font(.subheadline).padding(8)
+            }.buttonStyle(.plain)
+            notice
+        }
+    }
+
+    private func upcomingPanel(_ entries: [NestOccurrence], expanded: Bool) -> some View {
+        UpcomingAgendaView(entries: entries,
+                           hasCurrentItems: !expanded && NestCalendar.hasActiveAgenda(agenda),
+                           openDay: { selectedDate = $0 })
+            .id(day + ":" + owner + (expanded ? ":wide" : ":compact"))
     }
 
     private var dateStrip: some View {
