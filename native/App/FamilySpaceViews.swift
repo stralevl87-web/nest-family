@@ -276,7 +276,7 @@ struct ListScheduleEditor: View {
                 Section("Задача") { Text(entry.record.row.data.title) }
                 Section("Когда и для кого") {
                     Picker("Для кого", selection: $owner) {
-                        Text("Лёша").tag("a")
+                        Text(NestFamilySpaces.alexeyName).tag("a")
                         Text("Диана").tag("d")
                         Text("Общие").tag("g")
                     }
@@ -322,7 +322,7 @@ struct DayProfileChoice: View {
                 } label: {
                     HStack(spacing: 4) {
                         if current == key { Image(systemName: "checkmark") }
-                        Text(key == "a" ? "Лёша" : "Диана")
+                        Text(key == "a" ? NestFamilySpaces.alexeyName : "Диана")
                     }.padding(8).frame(maxWidth: .infinity)
                         .background(current == key ? NestTheme.inset : NestTheme.surface, in: RoundedRectangle(cornerRadius: 8))
                 }.buttonStyle(.plain).accessibilityAddTraits(current == key ? .isSelected : [])

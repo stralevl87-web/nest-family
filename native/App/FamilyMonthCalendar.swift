@@ -9,7 +9,7 @@ struct FamilyMonthCalendar: View {
     private let calendar = NestCalendar.calendar()
     private let weekdays = ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"]
     private let groups = ["a","d","g"]
-    private let names = ["a":"Лёша","d":"Диана","g":"Общие"]
+    private let names = ["a":NestFamilySpaces.alexeyName,"d":"Диана","g":"Общие"]
 
     private func color(_ group: String) -> Color {
         switch group {

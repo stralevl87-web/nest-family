@@ -108,7 +108,7 @@ struct NestWidgetStyle {
         }
     }
     static func member(_ key: String) -> String {
-        ["a":"Лёша", "d":"Диана", "v":"Варя", "e":"Эля", "g":"Общие"][key] ?? "Общие"
+        ["a":NestFamilySpaces.alexeyName, "d":"Диана", "v":"Варя", "e":"Эля", "g":"Общие"][key] ?? "Общие"
     }
 }
 private struct WidgetTitle: View {

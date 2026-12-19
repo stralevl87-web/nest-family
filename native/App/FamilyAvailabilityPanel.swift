@@ -29,8 +29,8 @@ struct FamilyAvailabilityPanel: View {
         all ? records.sorted { ($0.block.firstDay, $0.block.startMinute) < ($1.block.firstDay, $1.block.startMinute) } : daily
     }
     private func columnName(mine: Bool) -> String {
-        if family.dayProfile == "a" { return mine ? "Лёша" : "Диана" }
-        if family.dayProfile == "d" { return mine ? "Диана" : "Лёша" }
+        if family.dayProfile == "a" { return mine ? NestFamilySpaces.alexeyName : "Диана" }
+        if family.dayProfile == "d" { return mine ? "Диана" : NestFamilySpaces.alexeyName }
         return mine ? "Я" : "Супруг(а)"
     }
     private func scheduleColumn(mine: Bool) -> some View {

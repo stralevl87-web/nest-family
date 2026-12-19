@@ -29,6 +29,7 @@ public struct NestFamilySpace: Identifiable, Equatable, Sendable {
 }
 
 public enum NestFamilySpaces {
+    public static let alexeyName = "Алексей"
     private static func category(_ id: String, _ title: String, _ icon: String) -> NestSpaceCategory {
         .init(id: id, title: title, icon: icon)
     }
@@ -38,7 +39,7 @@ public enum NestFamilySpaces {
     private static let city = category("city", "Дела в городе", "map")
     private static let rest = category("rest", "Отдых", "cup.and.saucer")
     public static let spaces: [NestFamilySpace] = [
-        .init(id: "a", title: "Лёша", icon: "person.crop.circle", categories: [
+        .init(id: "a", title: NestFamilySpaces.alexeyName, icon: "person.crop.circle", categories: [
             health, purchases, wishlist, category("development", "Развитие и планирование", "book"),
             city, category("home", "Домашние дела", "house"), rest
         ]),
