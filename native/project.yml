@@ -11,7 +11,8 @@ settings:
     SWIFT_VERSION: 5.0
     SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) NEST_FAMILY
     MARKETING_VERSION: 2.0.0
-    CURRENT_PROJECT_VERSION: 4
+    CURRENT_PROJECT_VERSION: 5
+    TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGN_STYLE: Automatic
 targets:
   NEST:
@@ -24,6 +25,12 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: NEST
+        UILaunchScreen: {}
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         CFBundleDevelopmentRegion: ru
         CFBundleLocalizations: [ru]
         CFBundleURLTypes:

@@ -36,11 +36,17 @@ printf '%s\n' "$team" > "$config"
 revision="$(git rev-parse --short HEAD)"
 derived="$PWD/.build-family-install-$revision"
 echo "NEST revision: $revision"
-echo "Generating iPhone project"
+destination='generic/platform=iOS'
+deviceFlags=()
+if [ "${NEST_IPAD_TARGET:-0}" = 1 ]; then
+    destination="platform=iOS,id=$device"
+    deviceFlags=(-allowProvisioningDeviceRegistration)
+fi
+echo "Generating NEST project"
 xcodegen generate
-echo "Building signed iPhone application"
+echo "Building signed NEST application"
 if ! xcodebuild -project NEST.xcodeproj -scheme NEST -configuration Debug \
-    -destination 'generic/platform=iOS' \
+    -destination "$destination" ${deviceFlags[@]+"${deviceFlags[@]}"} \
     -allowProvisioningUpdates \
     -derivedDataPath "$derived" \
     "DEVELOPMENT_TEAM=$team" CODE_SIGN_STYLE=Automatic \

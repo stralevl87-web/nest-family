@@ -50,6 +50,7 @@ struct FamilySpaceFolderView: View {
     @State private var selectedCategory: NestSpaceCategory?
     @State private var deleting: NestVisibleRecord?
     let deleteRecord: (NestVisibleRecord) async throws -> Void
+    var closePane: (() -> Void)? = nil
     @State private var error: String?
 
     private var categories: [NestSpaceCategory] {
@@ -139,7 +140,7 @@ struct FamilySpaceFolderView: View {
             }
             .onChange(of: selectedCategory) { _, category in if category == nil { routedFolderID = nil } }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { if let closePane { closePane() } else { dismiss() } } }
             }
             .confirmationDialog("Переместить в корзину?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { record in
                 Button("В корзину", role: .destructive) {

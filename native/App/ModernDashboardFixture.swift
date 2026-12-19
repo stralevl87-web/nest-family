@@ -1,5 +1,6 @@
 #if DEBUG || NEST_FAMILY
 import SwiftUI
+import UIKit
 import NestCore
 import WidgetKit
 
@@ -44,6 +45,7 @@ struct ModernDashboardFixture: View {
     @State private var extrasRecord: NestVisibleRecord?
     @State private var deleting: NestVisibleRecord?
     @State private var listEditing: NestVisibleRecord?
+    @State private var paneSpace: NestFamilySpace?
     @State private var selectedSpace: NestFamilySpace?
     @AppStorage("nest.modern.fixture.appearance") private var appearance = 0
     @State private var ready = false
@@ -73,33 +75,7 @@ struct ModernDashboardFixture: View {
     }
 
     var body: some View {
-        TabView(selection: $tab) {
-            NavigationStack { today }
-                .tabItem { Label("День", systemImage: "sun.max") }.tag(0)
-            NavigationStack { calendar }
-                .tabItem { Label("Календарь", systemImage: "calendar") }.tag(1)
-            NavigationStack {
-                if family == nil {
-                    ExpenseDemoScreen(quickAddRequest: $quickExpenseRequest, quickEntryActive: tab == 5)
-                } else if let model = family?.expenseModel {
-                    ExpenseDemoScreen(quickAddRequest: $quickExpenseRequest, quickEntryActive: tab == 5, model: model)
-                } else {
-                    Text("Сеанс завершён. Войдите снова.")
-                }
-            }.tabItem { Label("Расходы", systemImage: "wallet.bifold") }.tag(5)
-            NavigationStack {
-                FixtureListsView(rows: NestFamilySpaces.lists(in: nil, rows: rows), busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 }, linkedRows: rows, schedule: scheduleEntry, saveDetails: saveListDetails, attachmentFamily: family, moveList: moveSpaceList)
-                    .toolbarBackground(NestTheme.background, for: .navigationBar)
-                    .toolbarBackground(.visible, for: .navigationBar)
-                    .toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
-            }.tabItem { Label("Списки", systemImage: "list.bullet") }.tag(4)
-            NavigationStack {
-                settings
-                    .toolbarBackground(NestTheme.background, for: .navigationBar)
-                    .toolbarBackground(.visible, for: .navigationBar)
-            }
-                .tabItem { Label(family == nil ? "Ещё" : "Настройки", systemImage: "gearshape") }.tag(3)
-        }
+        adaptiveDashboard
         .tint(accent)
         .environment(\.locale, Locale(identifier: "ru_RU"))
         .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
@@ -118,10 +94,10 @@ struct ModernDashboardFixture: View {
             }
         }
         .onChange(of: quickExpenseRequest, initial: true) { _, request in
-            if request != nil { tab = 5 }
+            if request != nil { paneSpace = nil; tab = 5 }
         }
         .onChange(of: widgetOwner, initial: true) { _, value in
-            if let value, owners.contains(value) { selectedInitialFilter = true; owner = value; selectedDate = Date(); tab = 0; widgetOwner = nil }
+            if let value, owners.contains(value) { paneSpace = nil; selectedInitialFilter = true; owner = value; selectedDate = Date(); tab = 0; widgetOwner = nil }
         }
         .onChange(of: widgetRequest, initial: true) { _, _ in consumeWidgetRequest() }
         .onChange(of: ready) { _, _ in consumeWidgetRequest() }
@@ -187,9 +163,7 @@ struct ModernDashboardFixture: View {
             }
         }
         .sheet(item: $selectedSpace, onDismiss: { widgetLocation = nil; widgetFolderID = nil }) { space in
-            FamilySpaceFolderView(space: space, rows: rows, busy: busy || !ready,
-                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry, saveContent: saveSpaceContent, saveTask: saveSpaceTask, restTimer: family?.restTimer, attachmentFamily: family, moveList: moveSpaceList, widgetLocation: widgetLocation, widgetFolderID: widgetFolderID,
-                deleteRecord: { try await setDeleted($0, deleted: true) })
+            spaceView(space)
         }
         .sheet(item: $listEditing) { record in
             FixtureRenameView(initial: record.record.row.data.title) { title in
@@ -208,6 +182,113 @@ struct ModernDashboardFixture: View {
         }
     }
 
+    private var adaptiveDashboard: some View {
+        GeometryReader { bounds in
+            let wide = UIDevice.current.userInterfaceIdiom == .pad && bounds.size.width >= 800
+            HStack(spacing: 0) {
+                if wide {
+                    tabletSidebar.frame(width: min(278, bounds.size.width * 0.29))
+                    Divider()
+                }
+                dashboardTabs(wide: wide)
+                    .opacity(paneSpace == nil ? 1 : 0)
+                    .allowsHitTesting(paneSpace == nil)
+                    .accessibilityHidden(paneSpace != nil)
+                    .overlay {
+                        if let space = paneSpace {
+                            spaceView(space, close: { paneSpace = nil })
+                                .id(space.id)
+                                .background(NestTheme.background)
+                        }
+                    }
+            }
+        }
+    }
+
+    private func dashboardTabs(wide: Bool) -> some View {
+        TabView(selection: $tab) {
+            NavigationStack { today }
+                .toolbar(wide ? Visibility.hidden : Visibility.automatic, for: .tabBar)
+                .tabItem { Label("День", systemImage: "sun.max") }.tag(0)
+            NavigationStack { calendar }
+                .toolbar(wide ? Visibility.hidden : Visibility.automatic, for: .tabBar)
+                .tabItem { Label("Календарь", systemImage: "calendar") }.tag(1)
+            NavigationStack {
+                if family == nil {
+                    ExpenseDemoScreen(quickAddRequest: $quickExpenseRequest, quickEntryActive: tab == 5)
+                } else if let model = family?.expenseModel {
+                    ExpenseDemoScreen(quickAddRequest: $quickExpenseRequest, quickEntryActive: tab == 5, model: model)
+                } else {
+                    Text("Сеанс завершён. Войдите снова.")
+                }
+            }.toolbar(wide ? Visibility.hidden : Visibility.automatic, for: .tabBar)
+                .tabItem { Label("Расходы", systemImage: "wallet.bifold") }.tag(5)
+            NavigationStack {
+                FixtureListsView(rows: NestFamilySpaces.lists(in: nil, rows: rows), busy: busy || !ready, create: createList, update: updateList, remove: { deleting = $0 }, linkedRows: rows, schedule: scheduleEntry, saveDetails: saveListDetails, attachmentFamily: family, moveList: moveSpaceList)
+                    .toolbarBackground(NestTheme.background, for: .navigationBar)
+                    .toolbarBackground(.visible, for: .navigationBar)
+                    .toolbar { ToolbarItem(placement: .topBarLeading) { searchButton } }
+            }.toolbar(wide ? Visibility.hidden : Visibility.automatic, for: .tabBar)
+                .tabItem { Label("Списки", systemImage: "list.bullet") }.tag(4)
+            NavigationStack {
+                settings
+                    .toolbarBackground(NestTheme.background, for: .navigationBar)
+                    .toolbarBackground(.visible, for: .navigationBar)
+            }
+                .toolbar(wide ? Visibility.hidden : Visibility.automatic, for: .tabBar)
+                .tabItem { Label(family == nil ? "Ещё" : "Настройки", systemImage: "gearshape") }.tag(3)
+        }
+    }
+
+    private func spaceView(_ space: NestFamilySpace, close: (() -> Void)? = nil) -> some View {
+        FamilySpaceFolderView(space: space, rows: rows, busy: busy || !ready,
+                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry, saveContent: saveSpaceContent, saveTask: saveSpaceTask, restTimer: family?.restTimer, attachmentFamily: family, moveList: moveSpaceList, widgetLocation: widgetLocation, widgetFolderID: widgetFolderID,
+                deleteRecord: { try await setDeleted($0, deleted: true) }, closePane: close)
+    }
+
+    private var tabletSidebar: some View {
+        List {
+            Section("NEST") {
+                sidebarTab("День", "sun.max", 0)
+                sidebarTab("Календарь", "calendar", 1)
+                sidebarTab("Расходы", "wallet.bifold", 5)
+                sidebarTab("Списки", "list.bullet", 4)
+                sidebarTab(family == nil ? "Ещё" : "Настройки", "gearshape", 3)
+            }
+            Section("Семейные папки") {
+                ForEach(NestFamilySpaces.spaces) { space in
+                    Button {
+                        paneSpace = space
+                    } label: {
+                        HStack {
+                            NestFamilyGlyph(member: space.id, size: 30)
+                            Text(space.title).foregroundStyle(.primary)
+                            Spacer()
+                        }
+                        .frame(minHeight: 38)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(paneSpace?.id == space.id ? accent.opacity(0.16) : Color.clear)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    private func sidebarTab(_ name: String, _ symbol: String, _ index: Int) -> some View {
+        Button {
+            paneSpace = nil
+            tab = index
+        } label: {
+            Label(name, systemImage: symbol)
+                .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(paneSpace == nil && tab == index ? accent.opacity(0.16) : Color.clear)
+    }
+
     private func consumeWidgetRequest() {
         guard ready, family?.closed == false, let request = widgetRequest else { return }
         // A deep link must not close a user's open editor or overwrite a draft.
@@ -217,6 +298,7 @@ struct ModernDashboardFixture: View {
             return
         }
         widgetRequest = nil
+        paneSpace = nil
         openWidgetRoute(request.route)
     }
 
