@@ -35,6 +35,8 @@ struct FamilySpaceFolderView: View {
     let update: (NestVisibleRecord, String?, Bool?) async throws -> Void
     let saveDetails: (NestVisibleRecord, NestListDetails) async throws -> Void
     let schedule: (NestVisibleRecord, String, String, String) async throws -> Void
+    let saveContent: (NestVisibleRecord?, String, NestFamilyContent, NestSpaceLocation, UUID) async throws -> Void
+    let saveTask: (NestVisibleRecord?, String, NestTaskFields, NestSpaceLocation, String?, UUID) async throws -> Void
     var restTimer: RestTimerController? = nil
     var attachmentFamily: FamilyBetaSession? = nil
     var moveList: ((NestVisibleRecord, NestSpaceLocation?) async throws -> Void)? = nil
@@ -52,7 +54,7 @@ struct FamilySpaceFolderView: View {
 
     private var listCounts: [String: Int] {
         var counts: [String: Int] = [:]
-        for row in rows where row.record.row.data.type == "list" && row.record.row.data.deleted != true {
+        for row in rows where row.record.row.data.deleted != true {
             if let location = NestFamilySpaces.location(of: row.record), location.space == space.id {
                 counts[location.category, default: 0] += 1
             }
@@ -115,13 +117,14 @@ struct FamilySpaceFolderView: View {
             .background(NestTheme.background)
             .navigationDestination(item: $selectedCategory) { category in
                 let location = NestSpaceLocation(space: space.id, category: category.id)
-                FixtureListsView(
-                    rows: NestFamilySpaces.lists(in: location, rows: rows),
-                    busy: busy,
-                    create: { title, parent, id in try await create(title, parent, parent == nil ? location : nil, id) },
-                    update: update, remove: { deleting = $0 },
-                    heading: category.title, linkedRows: rows, defaultAssignee: ["a","d"].contains(space.id) ? space.id : "g", schedule: schedule, saveDetails: saveDetails, restTimer: category.id == "rest" || category.id == "leisure" ? restTimer : nil, attachmentFamily: attachmentFamily, moveList: moveList, inputScope: space.id + "-" + category.id, categoryStyleID: category.id, categoryIcon: category.icon
-                )
+                FamilyCategoryContentView(location: location, title: category.title, icon: category.icon,
+                    rows: rows, busy: busy, family: attachmentFamily,
+                    createEntry: { title, parent, id in try await create(title, parent, nil, id) },
+                    update: update, remove: { deleting = $0 }, saveDetails: saveDetails,
+                    schedule: schedule, saveContent: saveContent, saveTask: saveTask,
+                    restTimer: category.id == "rest" || category.id == "leisure" ? restTimer : nil,
+                    moveList: moveList)
+
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } }
@@ -154,7 +157,7 @@ struct FamilySpaceFolderView: View {
                 .foregroundStyle(Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 4) {
-                Image(systemName: "list.bullet").accessibilityHidden(true)
+                Image(systemName: "tray").accessibilityHidden(true)
                 Text(String(count)).monospacedDigit()
             }.font(.caption).foregroundStyle(.secondary)
         }
@@ -164,7 +167,7 @@ struct FamilySpaceFolderView: View {
         .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(style.ink.opacity(0.18), lineWidth: 1) }
         .contentShape(RoundedRectangle(cornerRadius: 18))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(category.title + ", списков: " + String(count))
+        .accessibilityLabel(category.title + ", записей: " + String(count))
     }
 }
 
@@ -314,3 +317,4 @@ struct DayProfileChoice: View {
         }
     }
 }
+

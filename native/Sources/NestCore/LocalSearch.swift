@@ -18,7 +18,11 @@ public enum NestLocalSearch {
                   NestCalendar.matchesOwner(group, filter: owner),
                   item.type != "entry" || item.parent.flatMap({ lists[$0] }) != nil else { return false }
             let subtasks = (try? NestTaskExtras(record: row.record))?.subtasks.map(\.title) ?? []
-            let fields = [item.title, item.notes ?? "", names[group] ?? "", item.date ?? "", item.parent.flatMap { lists[$0] } ?? ""] + subtasks
+            let content = NestFamilyContent(record: row.record)
+            let details = try? NestListDetails(record: row.record)
+            let baseFields = [item.title, item.notes ?? "", names[group] ?? "", item.date ?? "", item.parent.flatMap { lists[$0] } ?? ""]
+            let extraFields = [content.text, content.url, details?.notes ?? "", details?.link ?? ""]
+            let fields = baseFields + extraFields + subtasks
             let haystack = fold(fields.joined(separator: " "))
             return terms.allSatisfy { haystack.contains($0) }
         }.sorted {
@@ -31,3 +35,4 @@ public enum NestLocalSearch {
         value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "ru_RU"))
     }
 }
+

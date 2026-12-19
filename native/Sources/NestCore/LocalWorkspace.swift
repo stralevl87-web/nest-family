@@ -128,11 +128,17 @@ public actor NestLocalWorkspace {
         try await change(selected) { try $0.edit(title: title, notes: notes) }
     }
 
-    public func createTask(type: String, fields: NestTaskFields, id: UUID = UUID()) async throws -> [NestVisibleRecord] {
+    public func createTask(type: String, fields: NestTaskFields, id: UUID = UUID(), location: NestSpaceLocation? = nil, folderID: String? = nil) async throws -> [NestVisibleRecord] {
         try await lockLocal()
         defer { busy = false }
-        let request = try fields.create(type: type, id: id)
         let existing = try await visible()
+        var request = try fields.create(type: type, id: id)
+        if let location {
+            guard location.valid, NestFamilyContent.validParent(folderID, in: location, rows: existing) else { throw NestCloudError.invalidResponse }
+            request = try NestWriteRequest(id: request.id, base: 0, payload: NestRawJSON.replacing(request.originalPayload, fields: [
+                "nestSpace": try JSONEncoder().encode(location),
+                "nestContent": try JSONEncoder().encode(NestFamilyContent(folderID: folderID))]))
+        } else if folderID != nil { throw NestCloudError.invalidResponse }
         if let previous = existing.first(where: { $0.id == request.id }) {
             // If the app stopped after staging a new draft, never create a
             // second record when that same draft is reopened.
@@ -140,7 +146,9 @@ public actor NestLocalWorkspace {
             expected.title = expected.title.trimmingCharacters(in: .whitespacesAndNewlines)
             if type == "event" { expected.priority = "normal" } else { expected.end = "" }
             guard previous.record.row.data.type == type, previous.record.row.data.deleted != true,
-                  try NestTaskFields(record: previous.record) == expected else { throw NestCloudError.invalidResponse }
+                  try NestTaskFields(record: previous.record) == expected,
+                  NestFamilySpaces.location(of: previous.record) == location,
+                  NestFamilyContent(record: previous.record).folderID == folderID else { throw NestCloudError.invalidResponse }
             return existing
         }
         try await outbox.enqueue(request)
@@ -153,7 +161,8 @@ public actor NestLocalWorkspace {
         let rows = try await visible()
         if let parent {
             guard rows.contains(where: { $0.id == parent && $0.record.row.data.type == "list" &&
-                $0.record.row.data.deleted != true && $0.status != .reviewNeeded })
+                $0.record.row.data.deleted != true && $0.status != .reviewNeeded &&
+                NestFamilyContent(record: $0.record).kind == .checklist })
             else { throw NestCloudError.invalidResponse }
         }
         let request = try NestListFields.create(title: title, parent: parent, location: location, id: id)
@@ -166,6 +175,28 @@ public actor NestLocalWorkspace {
         }
         try await outbox.enqueue(request)
         return try await visible()
+    }
+
+    public func createSpaceContent(title: String, content: NestFamilyContent, location: NestSpaceLocation, id: UUID) async throws -> [NestVisibleRecord] {
+        try await lockLocal()
+        defer { busy = false }
+        let rows = try await visible()
+        guard location.valid, NestFamilyContent.validParent(content.folderID, in: location, rows: rows)
+        else { throw NestCloudError.invalidResponse }
+        let request = try content.create(title: title, location: location, id: id)
+        if let prior = rows.first(where: { $0.id == request.id }) {
+            guard prior.record.row.data.type == "list", prior.record.row.data.deleted != true,
+                  prior.record.row.data.title == title.trimmingCharacters(in: .whitespacesAndNewlines),
+                  NestFamilySpaces.location(of: prior.record) == location,
+                  NestFamilyContent(record: prior.record) == content else { throw NestCloudError.invalidResponse }
+            return rows
+        }
+        try await outbox.enqueue(request)
+        return try await visible()
+    }
+
+    public func saveSpaceContent(of selected: NestVisibleRecord, title: String, content: NestFamilyContent) async throws -> [NestVisibleRecord] {
+        try await change(selected) { try content.edit($0, title: title) }
     }
 
     public func moveList(_ selected: NestVisibleRecord, to location: NestSpaceLocation?) async throws -> [NestVisibleRecord] {
@@ -372,3 +403,4 @@ public actor NestLocalWorkspace {
         return try await visible()
     }
 }
+

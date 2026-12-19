@@ -142,7 +142,7 @@ struct ModernDashboardFixture: View {
         }
         .sheet(item: $selectedSpace) { space in
             FamilySpaceFolderView(space: space, rows: rows, busy: busy || !ready,
-                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry, restTimer: family?.restTimer, attachmentFamily: family, moveList: moveSpaceList,
+                create: createSpaceList, update: updateList, saveDetails: saveListDetails, schedule: scheduleEntry, saveContent: saveSpaceContent, saveTask: saveSpaceTask, restTimer: family?.restTimer, attachmentFamily: family, moveList: moveSpaceList,
                 deleteRecord: { try await setDeleted($0, deleted: true) })
         }
         .sheet(item: $listEditing) { record in
@@ -678,6 +678,28 @@ struct ModernDashboardFixture: View {
         rows = try await access { try await $0.createList(title: title, parent: parent, location: location, id: id) }
     }
 
+    private func saveSpaceContent(_ record: NestVisibleRecord?, _ title: String, _ content: NestFamilyContent, _ location: NestSpaceLocation, _ id: UUID) async throws {
+        guard ready, family?.closed != true else { throw NestCloudError.invalidResponse }
+        while busy { try await Task.sleep(nanoseconds: 20_000_000) }
+        guard ready, family?.closed != true else { throw NestCloudError.sessionRejected }
+        busy = true; defer { busy = false }
+        rows = try await access { workspace in
+            if let record { return try await workspace.saveSpaceContent(of: record, title: title, content: content) }
+            return try await workspace.createSpaceContent(title: title, content: content, location: location, id: id)
+        }
+    }
+
+    private func saveSpaceTask(_ record: NestVisibleRecord?, _ type: String, _ fields: NestTaskFields, _ location: NestSpaceLocation, _ folderID: String?, _ id: UUID) async throws {
+        guard ready, family?.closed != true else { throw NestCloudError.invalidResponse }
+        while busy { try await Task.sleep(nanoseconds: 20_000_000) }
+        guard ready, family?.closed != true else { throw NestCloudError.sessionRejected }
+        busy = true; defer { busy = false }
+        rows = try await access { workspace in
+            if let record { return try await workspace.saveFields(of: record, fields: fields) }
+            return try await workspace.createTask(type: type, fields: fields, id: id, location: location, folderID: folderID)
+        }
+    }
+
     private func moveSpaceList(_ record: NestVisibleRecord, _ location: NestSpaceLocation?) async throws {
         guard ready else { throw NestCloudError.invalidResponse }
         while busy { try await Task.sleep(nanoseconds: 20_000_000) }
@@ -755,3 +777,4 @@ struct ModernDashboardFixture: View {
 }
 
 #endif
+

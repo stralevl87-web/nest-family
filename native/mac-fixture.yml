@@ -10,8 +10,8 @@ settings:
   base:
     SWIFT_VERSION: 5.0
     SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) NEST_FAMILY
-    MARKETING_VERSION: 1.1.0
-    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: 2.0.0
+    CURRENT_PROJECT_VERSION: 2
 targets:
   NESTMacFixture:
     type: application
@@ -26,6 +26,7 @@ targets:
       - App/FixtureListsView.swift
       - App/ExpandedFixtureEditor.swift
       - App/FamilySpaceViews.swift
+      - App/FamilyCategoryContentView.swift
       - App/FamilyCategoryEditor.swift
       - App/FamilyAttachmentView.swift
       - App/FamilyAvailabilityPanel.swift
@@ -49,3 +50,4 @@ targets:
         INFOPLIST_KEY_CFBundleDevelopmentRegion: ru
     dependencies:
       - package: NestCore
+

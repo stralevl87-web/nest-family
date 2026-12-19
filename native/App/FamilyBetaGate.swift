@@ -15,6 +15,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     let workspace: NestLocalWorkspace
     let restTimer: RestTimerController
     let drafts: NestDraftStore
+    let attachmentDrafts: NestAttachmentDraftStore
     @Published private(set) var dayProfile: String = ""
     private var profileKey: String { "nest.day.profile." + identity.projectHost + "." + identity.userID.uuidString.lowercased() }
     var personalFilter: String { ["a","d"].contains(dayProfile) ? dayProfile + "+g" : "all" }
@@ -39,10 +40,11 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
     @Published private(set) var persistenceWarning = false
 
     private init(identity: NestAccountIdentity, workspace: NestLocalWorkspace, cloud: NestCloud,
-                 transport: NestPreparedCloudTransport, session: NestStoredSession, drafts: NestDraftStore) {
+                 transport: NestPreparedCloudTransport, session: NestStoredSession, drafts: NestDraftStore, attachmentDrafts: NestAttachmentDraftStore) {
         self.identity = identity; self.workspace = workspace; self.cloud = cloud
         self.restTimer = RestTimerController(identity: identity)
         self.drafts = drafts
+        self.attachmentDrafts = attachmentDrafts
         self.transport = transport; self.session = session
         let saved = UserDefaults.standard.string(forKey: profileKey) ?? ""
         dayProfile = ["a","d"].contains(saved) ? saved : ""
@@ -142,7 +144,7 @@ final class FamilyBetaSession: ObservableObject, NestExpenseCloudTransport {
             guard backup.snapshot != nil else { throw NestCloudError.invalidResponse }
             rows = try backup.preview(identity: identity)
         }
-        let result = FamilyBetaSession(identity: identity, workspace: workspace, cloud: cloud, transport: transport, session: verified, drafts: NestDraftStore(root: root, identity: identity))
+        let result = FamilyBetaSession(identity: identity, workspace: workspace, cloud: cloud, transport: transport, session: verified, drafts: NestDraftStore(root: root, identity: identity), attachmentDrafts: NestAttachmentDraftStore(root: root, identity: identity))
         try await result.inspect()
         guard let id = auth.user?.id, let account = UUID(uuidString: id) else { throw NestCloudError.unauthorized }
         result.expenseModel = ExpenseDemoModel(familySession: result, family: family, account: account)
@@ -406,3 +408,4 @@ struct FamilyBetaGate: View {
     }
 }
 #endif
+

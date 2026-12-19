@@ -15,6 +15,7 @@ struct ExpandedFixtureEditor: View {
     @State private var staleDraft: NestEditorDraft?
     @State private var draftReadFailed = false
     private let draftStore: NestDraftStore?
+    private let creationKey: String
     private let initial: NestTaskFields
     private let initialType: String
     private let record: NestVisibleRecord?
@@ -26,14 +27,15 @@ struct ExpandedFixtureEditor: View {
         ("monthly","Ежемесячно"),("yearly","Ежегодно")
     ]
 
-    init(record: NestVisibleRecord?, defaultOwner: String, defaultDate: String, draftStore: NestDraftStore? = nil,
+    init(record: NestVisibleRecord?, defaultOwner: String, defaultDate: String, draftStore: NestDraftStore? = nil, initialKind: String = "task", initialRecurrence: String = "none", creationKey: String = "new-task-event",
          save: @escaping (String, NestTaskFields, UUID) async throws -> Void) {
         self.record = record
         self.save = save
         self.draftStore = draftStore
+        self.creationKey = creationKey
         let existing = record.flatMap { try? NestTaskFields(record: $0.record) }
-        let value = existing ?? NestTaskFields(owner: defaultOwner == "all" ? "g" : defaultOwner, date: defaultDate)
-        let kind = record?.record.row.data.type ?? "task"
+        let value = existing ?? NestTaskFields(owner: defaultOwner == "all" ? "g" : defaultOwner, date: defaultDate, recurrence: initialRecurrence)
+        let kind = record?.record.row.data.type ?? initialKind
         initial = value
         initialType = kind
         loadFailed = record != nil && existing == nil
@@ -43,7 +45,7 @@ struct ExpandedFixtureEditor: View {
 
     private var changed: Bool { fields != initial || type != initialType }
     private var valid: Bool { !loadFailed && !draftReadFailed && draftLoaded && staleDraft == nil && (try? fields.validate(type: type)) != nil }
-    private var draftKey: String { record.map { "edit-" + $0.id } ?? "new-task-event" }
+    private var draftKey: String { record.map { "edit-" + $0.id } ?? creationKey }
     private var dateBinding: Binding<Date> {
         Binding(get: { NestCalendar.date(fields.date) ?? Date() },
                 set: { fields.date = NestCalendar.key($0) })
@@ -223,3 +225,4 @@ struct ExpandedFixtureEditor: View {
     }
 }
 #endif
+

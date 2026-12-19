@@ -63,7 +63,7 @@ public enum NestFamilySpaces {
 
     public static func location(of record: NestEditableRecord) -> NestSpaceLocation? {
         struct Fields: Decodable { let nestSpace: NestSpaceLocation? }
-        guard record.row.data.type == "list",
+        guard ["list","task","event"].contains(record.row.data.type),
               let fields = try? JSONDecoder().decode(Fields.self, from: record.payload),
               let location = fields.nestSpace, location.valid else { return nil }
         return location
@@ -71,9 +71,12 @@ public enum NestFamilySpaces {
 
     public static func move(_ record: NestEditableRecord, to location: NestSpaceLocation?) throws -> NestWriteRequest {
         guard record.row.data.type == "list", record.row.data.deleted != true,
-              location?.valid ?? true else { throw NestCloudError.invalidResponse }
+              location?.valid ?? true, NestFamilyContent(record: record).kind == .checklist else { throw NestCloudError.invalidResponse }
+        var content = NestFamilyContent(record: record)
+        content.folderID = nil
         return try NestWriteRequest(id: record.row.id, base: record.baseRevision,
-            payload: NestRawJSON.replacing(record.payload, fields: ["nestSpace": try JSONEncoder().encode(location)]))
+            payload: NestRawJSON.replacing(record.payload, fields: ["nestSpace": try JSONEncoder().encode(location),
+                "nestContent": try JSONEncoder().encode(content)]))
     }
 
     /// Entries follow their parent. Deleted parents never expose orphaned
@@ -126,3 +129,4 @@ public struct NestListDetails: Equatable, Sendable {
             ]))
     }
 }
+

@@ -21,6 +21,8 @@ struct FixtureListsView: View {
     var inputScope = "unfiled"
     var categoryStyleID = "folder"
     var categoryIcon = "folder"
+    var initialParent: String? = nil
+    @State private var initialParentApplied = false
     private var folderStyle: NestFolderStyle { .category(categoryStyleID) }
     @State private var draftID = UUID()
     @State private var inputLoaded = false
@@ -58,7 +60,7 @@ struct FixtureListsView: View {
             }
             if let selected {
                 Section {
-                    Button { parent = nil } label: { Label("Все списки", systemImage: "chevron.left") }
+                    if initialParent == nil { Button { parent = nil } label: { Label("Все списки", systemImage: "chevron.left") } }
                     HStack(spacing: 12) {
                         NestFolderGlyph(icon: "checklist", style: folderStyle, size: 44)
                         VStack(alignment: .leading, spacing: 4) {
@@ -158,6 +160,7 @@ struct FixtureListsView: View {
                     }
                 }.listRowBackground(NestTheme.surface)
             }
+            if initialParent == nil || selected != nil {
             Section(selected == nil ? "Новый список" : "Новый пункт") {
                 TextField("Название", text: Binding(get: { title }, set: { value in
                     title = value; persistInput()
@@ -176,9 +179,11 @@ struct FixtureListsView: View {
                     }
                 }.disabled(working || busy || !inputLoaded || loadedInputKey != draftKey || inputReadFailed || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selected?.status == .reviewNeeded)
             }.listRowBackground(NestTheme.surface)
+            }
         }
         .scrollContentBackground(.hidden).background { NestTheme.background.ignoresSafeArea() }
         .navigationTitle(heading)
+        .onAppear { if !initialParentApplied { initialParentApplied = true; parent = initialParent } }
         .onChange(of: draftKey, initial: true) { _, _ in restoreInput() }
         .sheet(item: $moving) { record in
             if let attachmentFamily, let moveList {
@@ -283,3 +288,4 @@ struct FixtureRenameView: View {
     }
 }
 #endif
+
