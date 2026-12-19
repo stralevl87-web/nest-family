@@ -81,7 +81,11 @@ struct FamilyCategoryContentView: View {
                     NestFolderGlyph(icon: icon, style: .category(location.category), size: 46)
                     Text(query.isEmpty && !onlyFavorites ? "Папка пока пуста" : "Ничего не найдено").font(.headline)
                     if query.isEmpty && !onlyFavorites {
+                        #if os(macOS)
+                        Text("Нажмите «Добавить» над списком.").font(.caption).foregroundStyle(.secondary)
+                        #else
                         Text("Нажмите +, чтобы добавить записи.").font(.caption).foregroundStyle(.secondary)
+                        #endif
                     }
                 }.padding(.vertical, 8).listRowBackground(NestTheme.surface)
             }
@@ -94,6 +98,27 @@ struct FamilyCategoryContentView: View {
         .background(NestTheme.background)
         .navigationTitle(title)
         .searchable(text: $query, prompt: "Поиск в папке")
+        #if os(macOS)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 12) {
+                Text(title).font(.headline).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 8)
+                Button { onlyFavorites.toggle() } label: {
+                    Image(systemName: onlyFavorites ? "star.fill" : "star")
+                }
+                .help(onlyFavorites ? "Все записи" : "Избранное")
+                .accessibilityLabel(onlyFavorites ? "Все записи" : "Избранное")
+                Menu { creationActions } label: {
+                    Label("Добавить", systemImage: "plus").labelStyle(.titleAndIcon)
+                }
+                .fixedSize()
+                .disabled(disabled)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(NestTheme.surface)
+        }
+        #else
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { onlyFavorites.toggle() } label: {
@@ -101,18 +126,11 @@ struct FamilyCategoryContentView: View {
                 }.accessibilityLabel(onlyFavorites ? "Все записи" : "Избранное")
             }
             ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    ForEach(NestContentKind.allCases, id: \.rawValue) { kind in
-                        Button { editor = EditorRoute(kind: kind) } label: { Label(kind.title, systemImage: kind.icon) }
-                    }
-                    Divider()
-                    Button { editor = EditorRoute(taskType: "task") } label: { Label("Задача", systemImage: "checkmark.circle") }
-                    Button { editor = EditorRoute(taskType: "event") } label: { Label("Событие", systemImage: "calendar.badge.plus") }
-                    Button { editor = EditorRoute(taskType: "event", recurring: true) } label: { Label("Повторяющееся занятие", systemImage: "calendar.badge.clock") }
-                } label: { Image(systemName: "plus.circle.fill").font(.title2) }
+                Menu { creationActions } label: { Image(systemName: "plus.circle.fill").font(.title2) }
                 .accessibilityLabel("Добавить в папку").disabled(disabled)
             }
         }
+        #endif
         .sheet(item: $editor) { route in
             if let type = route.taskType {
                 ExpandedFixtureEditor(record: route.record, defaultOwner: defaultOwner,
@@ -131,6 +149,16 @@ struct FamilyCategoryContentView: View {
         .sheet(item: $attachment) { row in
             if let family { FamilyAttachmentView(family: family, entry: row) }
         }
+    }
+
+    @ViewBuilder private var creationActions: some View {
+        ForEach(NestContentKind.allCases, id: \.rawValue) { kind in
+            Button { editor = EditorRoute(kind: kind) } label: { Label(kind.title, systemImage: kind.icon) }
+        }
+        Divider()
+        Button { editor = EditorRoute(taskType: "task") } label: { Label("Задача", systemImage: "checkmark.circle") }
+        Button { editor = EditorRoute(taskType: "event") } label: { Label("Событие", systemImage: "calendar.badge.plus") }
+        Button { editor = EditorRoute(taskType: "event", recurring: true) } label: { Label("Повторяющееся занятие", systemImage: "calendar.badge.clock") }
     }
 
     @ViewBuilder private func itemRow(_ row: NestVisibleRecord) -> some View {
